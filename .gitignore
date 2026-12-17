@@ -1,9 +1,6 @@
 # Sorties de compilation Rust
 /target/
 
-# Installateur produit par installer/build.ps1
-/dist/
-
 # Dossier de travail local
 /.freebuff/
 

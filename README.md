@@ -80,8 +80,10 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 L'installateur `AudioSplit-1.0.0-setup.exe` se trouve :
 
-- dans les **versions publiées** (Releases) de la page GitHub du projet ;
-- ou dans le dossier `dist\` après `installer\build.ps1` (voir ci-dessous).
+- dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-1.0.0-setup.exe>) ;
+- dans la page des versions publiées (Releases) de GitHub ;
+- ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
@@ -479,7 +481,8 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 ├── installer/
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
-├── dist/                      # (créé au besoin) installateur .exe produit
+├── dist/
+│   └── AudioSplit-1.0.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16, 32, 48, 256 px)
 │   └── icon.png               # aperçu 256 px
