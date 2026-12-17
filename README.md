@@ -1,0 +1,600 @@
+# AudioSplit — routage audio par application pour Windows 11
+
+AudioSplit est une application de bureau Windows (Rust, interface native
+`eframe` / `egui`, icône de zone de notification `tray-icon`) qui envoie le son
+et le micro de **chaque application** vers l'appareil de votre choix, et
+mémorise vos combinaisons dans des **profils**.
+
+Exemple : le navigateur sur les écouteurs, le jeu sur le casque, et le micro du
+casque pour le jeu.
+
+![Icône AudioSplit](assets/icon.png)
+
+> **Onglets d'un navigateur** : Windows ne sait pas séparer les onglets d'un
+> même navigateur. Utilisez **deux navigateurs** (astuce ci-dessous) ou
+> l'**extension Chromium** optionnelle fournie dans `extension/`.
+
+---
+
+## Sommaire
+
+1. [Fonctionnalités](#fonctionnalités)
+2. [Prérequis](#prérequis)
+3. [Installation avec l'installateur](#installation-avec-linstallateur-windows)
+4. [Compilation](#compilation)
+5. [Lancement](#lancement)
+6. [Utilisation](#utilisation)
+7. [La limite des onglets et l'astuce des deux navigateurs](#la-limite-des-onglets-et-lastuce-des-deux-navigateurs)
+8. [Extension Chromium (phase 2, optionnelle)](#extension-chromium-phase-2-optionnelle)
+9. [Où sont enregistrés les réglages](#où-sont-enregistrés-les-réglages)
+10. [Limites connues](#limites-connues)
+11. [Messages d'erreur et dépannage](#messages-derreur-et-dépannage)
+12. [Architecture du projet](#architecture-du-projet)
+13. [Tests et diagnostic](#tests-et-diagnostic)
+14. [Licence](#licence)
+
+---
+
+## Fonctionnalités
+
+- **Appareils** : liste des sorties (casque, écouteurs, haut-parleurs…) et des
+  entrées (micros) actives, avec choix de la **sortie par défaut** et de
+  **l'entrée par défaut** de Windows.
+- **Applications** : liste des applications qui jouent ou enregistrent du son
+  en ce moment, avec leur **icône** et leur **nom** (extraits de l'exécutable).
+- **Routage de sortie** : pour chaque application, choisir la sortie audio. Le
+  réglage est mémorisé par Windows et reste actif après la fermeture
+  d'AudioSplit ou le redémarrage de l'application.
+- **Choix du micro** : pour chaque application, choisir le micro qu'elle
+  utilise. Même comportement : immédiat et mémorisé.
+- **Profils** : enregistrer les réglages actuels sous un nom (par exemple
+  « Jeu + navigateur »), les appliquer, les réappliquer ou les supprimer en un
+  clic. Un profil actif s'applique aux applications ouvertes et à chaque
+  application listée qui démarre ensuite.
+- **Tableau de bord** : une seule fenêtre, chaque application avec ses deux
+  menus (sortie et entrée), une page Profils et une page Aide.
+- **Zone de notification** : fermer la fenêtre ne quitte pas l'application ;
+  elle continue de router le son et d'appliquer le profil actif.
+- **Sans droits administrateur**, sans compte, sans réseau. Un **installateur Windows** est fourni (choix du dossier d'installation) ; l'exécutable seul fonctionne aussi, sans installation.
+
+---
+
+## Prérequis
+
+- **Windows 11** (build 22000 ou plus récent). Le routage par application
+  utilise une fonction de Windows 11 ; sous Windows 10, seuls les appareils
+  par défaut restent modifiables.
+- **Rust** (édition 2024, toolchain stable `x86_64-pc-windows-msvc`).
+- **Visual Studio Build Tools** (ou Visual Studio) avec la charge de travail
+  « Développement Desktop en C++ » pour l'éditeur de liens MSVC.
+
+Aucun autre outil n'est nécessaire pour utiliser AudioSplit : l'interface, les
+icônes et la logique tiennent dans un seul exécutable.
+
+Pour construire l'installateur, il faut aussi **NSIS 3**
+(<https://nsis.sourceforge.io/>), avec la langue française (incluse par défaut).
+
+---
+
+## Installation avec l'installateur (Windows)
+
+L'installateur `AudioSplit-1.0.0-setup.exe` se trouve :
+
+- dans les **versions publiées** (Releases) de la page GitHub du projet ;
+- ou dans le dossier `dist\` après `installer\build.ps1` (voir ci-dessous).
+
+Il installe AudioSplit pour l'utilisateur courant, **sans droits
+administrateur**, et laisse choisir le dossier d'installation :
+
+1. Lancez `AudioSplit-1.0.0-setup.exe`.
+2. Lisez et acceptez la licence GNU GPL v3.
+3. Choisissez le **dossier d'installation** : par défaut
+   `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
+   choisir n'importe quel autre dossier ou disque (par exemple
+   `D:\Programmes\AudioSplit`). Le dossier choisi est proposé à nouveau lors
+   d'une réinstallation ou mise à jour.
+4. Cochez ou décochez **« Raccourci sur le Bureau »**, puis cliquez sur
+   **Installer**.
+5. À la fin, cochez « Lancer AudioSplit maintenant » si vous le souhaitez.
+
+L'installateur crée :
+
+- `audiosplit.exe`, `LICENSE`, `README.md` et `uninstall.exe` dans le dossier
+  choisi ;
+- un raccourci **AudioSplit** dans le menu Démarrer, avec « Lire le README » et
+  « Désinstaller AudioSplit » ;
+- une entrée **AudioSplit** dans **Paramètres > Applications > Applications
+  installées**, qui permet aussi de désinstaller ;
+- un raccourci sur le Bureau (optionnel).
+
+**Désinstaller** : Paramètres > Applications > AudioSplit > Désinstaller, ou le
+raccourci « Désinstaller AudioSplit » du menu Démarrer. La désinstallation
+arrête AudioSplit s'il est ouvert, retire les fichiers installés et les
+raccourcis, puis demande si vous voulez aussi supprimer vos profils
+(`%APPDATA%\AudioSplit`). Répondre « Non » conserve vos profils. Si vous avez
+choisi un dossier qui contient d'autres fichiers, seuls les fichiers installés
+sont supprimés : le dossier et vos fichiers personnels restent en place. En
+mode silencieux (`uninstall.exe /S`), les profils sont conservés.
+
+Installation silencieuse dans un dossier choisi (scripts) :
+
+```powershell
+.\AudioSplit-1.0.0-setup.exe /S /D=D:\Programmes\AudioSplit
+```
+
+(`/D=` doit être le dernier argument, sans guillemets, même si le chemin
+contient des espaces.)
+
+Mettre à jour : relancez simplement le nouvel installateur ; il remplace les
+fichiers dans le dossier existant et conserve les profils. Les réglages
+mémorisés par Windows et les profils ne sont jamais touchés par une
+réinstallation.
+
+---
+
+## Compilation
+
+Dans le dossier du projet :
+
+```powershell
+cargo build --release
+```
+
+L'exécutable est produit dans `target\release\audiosplit.exe`. Il embarque
+l'icône, les informations de version et les ressources Windows
+(`assets/icon.ico` + `build.rs`).
+
+Commandes utiles :
+
+```powershell
+cargo test                    # tests unitaires (configuration, profils, routage)
+cargo run --example make_icon # régénère assets/icon.ico et assets/icon.png
+```
+
+L'icône est dessinée par code (`src/icon.rs`) : `assets/icon.ico` est déjà
+fourni, `make_icon` ne sert que pour la modifier.
+
+### Construire l'installateur
+
+Prérequis supplémentaire : NSIS 3 (avec la langue française).
+
+Depuis PowerShell, à la racine du projet :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+Le script compile la version publiée puis lance NSIS. Le fichier produit est
+`dist\AudioSplit-1.0.0-setup.exe`. Pour lancer NSIS directement (version publiée
+déjà compilée) :
+
+```powershell
+makensis installer\audiosplit.nsi
+```
+
+Le script de l'installateur est `installer\audiosplit.nsi`. Le numéro de
+version est dans `!define APP_VERSION` : gardez-le aligné avec `Cargo.toml` et
+`build.rs`.
+
+---
+
+## Lancement
+
+Après installation : raccourci **AudioSplit** du menu Démarrer ou du Bureau.
+Sans installation (version portable) : double-cliquez sur
+`target\release\audiosplit.exe` ou sur `dist\...` selon l'endroit où vous
+l'avez copié. Un terminal n'est pas nécessaire. Aucun droit administrateur
+n'est demandé.
+
+Options en ligne de commande :
+
+| Option | Effet |
+| --- | --- |
+| *(aucune)* | Ouvre l'interface graphique. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, appareils, applications actives et leurs routages. Ne modifie rien. |
+| `--version` (ou `-V`) | Affiche le numéro de version. |
+
+Astuce : pour lancer AudioSplit au démarrage de Windows, placez un raccourci
+vers `audiosplit.exe` dans le dossier `shell:startup` (touche Windows + R).
+
+---
+
+## Utilisation
+
+### Tableau de bord
+
+1. **Appareils par défaut de Windows** : choisissez la sortie par défaut (son
+   système, jeux, musique) et l'entrée par défaut (micro des appels). Les
+   applications sans réglage dédié utilisent ces appareils.
+2. **Applications** : chaque application qui joue ou enregistre du son
+   apparaît avec son icône, son nom et deux menus :
+   - **Sortie (son)** : « Par défaut (sortie Windows) » ou une sortie précise.
+   - **Entrée (micro)** : « Par défaut (micro Windows) » ou un micro précis.
+   - Le point bleu signale « Son en cours », le point turquoise « Micro actif ».
+   - **« Actualiser »** (ou Ctrl+R) relit immédiatement la liste ; elle se met
+     aussi à jour toute seule environ toutes les secondes.
+3. Le choix est appliqué tout de suite. **La plupart des applications
+   basculent immédiatement** ; certaines gardent leur flux audio ouvert : si le
+   son reste sur l'ancien appareil, mettez la lecture **en pause puis
+   relancez-la** (inutile de redémarrer l'application).
+4. Choisir « Par défaut » efface le réglage mémorisé pour cette application :
+   elle suit de nouveau les appareils par défaut de Windows.
+
+Une application n'apparaît dans la liste que lorsqu'elle a une session audio
+**active** (elle joue ou enregistre du son). Lancez une lecture pour la faire
+apparaître.
+
+### Profils
+
+Page **Profils** :
+
+- **Enregistrer** : saisissez un nom (par exemple « Jeu + navigateur ») puis
+  cliquez sur **Enregistrer le profil** (ou touche Entrée). Le profil mémorise
+  la sortie et le micro par défaut de Windows, ainsi que la sortie et le micro
+  de chaque application détectée à cet instant. Les applications sans réglage
+  dédié sont enregistrées comme « par défaut ».
+- **Appliquer** : un clic applique le profil. Il devient **actif** (bordure
+  violette, pastille « Actif », rappel dans la barre latérale et en haut).
+  - Les applications du profil déjà ouvertes sont réglées immédiatement.
+  - Les applications du profil qui démarrent plus tard sont réglées dès leur
+    première session audio.
+  - Un message indique le nombre d'applications configurées et, le cas
+    échéant, celles « en attente de démarrage ».
+- **Réappliquer** : relance l'application du profil (utile après un
+  débranchement).
+- **Désactiver** (en haut ou via « Désactiver » dans la barre supérieure) : le
+  profil reste enregistré mais ne s'applique plus automatiquement.
+- **Modifier un réglage à la main** (sortie ou micro d'une application) alors
+  qu'un profil est actif **désactive ce profil** : un message le signale.
+- **Supprimer** : demande une confirmation (« Supprimer le profil … ? »,
+  boutons Annuler / Supprimer). Les applications gardent leur routage actuel.
+
+Les profils sont stockés dans `%APPDATA%\AudioSplit\config.toml`.
+
+### Zone de notification
+
+- Le bouton **Fermer (×)** de la fenêtre **masque** AudioSplit : l'application
+  reste dans la zone de notification et continue de router le son et
+  d'appliquer le profil actif.
+- **Clic gauche** sur l'icône : rouvre la fenêtre.
+- **Clic droit** : menu « Ouvrir AudioSplit » et « Quitter AudioSplit ».
+- « Quitter » arrête complètement l'application (les réglages sont déjà
+  enregistrés à chaque changement).
+
+### Raccourcis
+
+| Raccourci | Action |
+| --- | --- |
+| Ctrl+R | Actualiser la liste des appareils et des applications. |
+
+---
+
+## La limite des onglets et l'astuce des deux navigateurs
+
+**Le problème.** Windows voit tous les onglets d'un même navigateur (Chrome,
+Edge, Firefox, Brave…) comme **une seule et même application**. Tous les
+onglets d'un navigateur utilisent donc la même sortie et le même micro.
+AudioSplit ne peut pas changer cette limite de Windows : mettre YouTube sur le
+casque et Netflix sur les écouteurs **dans le même navigateur** est impossible
+avec le routage système.
+
+### Solution simple : l'astuce des deux navigateurs (recommandée)
+
+Chaque navigateur est une application distincte pour Windows. Utilisez-en
+**deux** : chacun reçoit sa propre sortie et son propre micro.
+
+1. Ouvrez deux navigateurs différents : par exemple **Chrome** pour YouTube et
+   **Edge** (ou **Firefox**) pour Netflix.
+2. Lancez une lecture dans chacun pour qu'ils apparaissent dans le tableau de
+   bord (par exemple « Google Chrome » et « Microsoft Edge »).
+3. Envoyez Chrome vers vos **écouteurs** et Edge (ou Firefox) vers votre
+   **casque**.
+4. Enregistrez un profil « Jeu + navigateur » : vous retrouverez ce réglage en
+   un clic.
+
+La même astuce fonctionne pour le micro : deux navigateurs peuvent utiliser
+deux micros différents (par exemple un micro pour un appel dans Edge et un
+autre pour un jeu dans Chrome).
+
+La page **Aide** de l'application rappelle cette méthode.
+
+### Solution avancée : l'extension Chromium (phase 2, optionnelle)
+
+Pour envoyer le son **d'un seul onglet** vers un appareil choisi, sans changer
+de navigateur, installez l'extension fournie dans le dossier `extension/`.
+Elle capture le son de l'onglet actif et le lit sur la sortie que vous
+choisissez. Voir la section suivante.
+
+---
+
+## Extension Chromium (phase 2, optionnelle)
+
+L'extension **AudioSplit — Son de l'onglet** (Manifest V3) se trouve dans le
+dossier `extension/` du projet :
+
+| Fichier | Rôle |
+| --- | --- |
+| `manifest.json` | Déclaration de l'extension (permissions `tabCapture`, `offscreen`, `storage`, `activeTab`). |
+| `background.js` | Service worker : récupère le flux de l'onglet et pilote la capture. |
+| `offscreen.html` / `offscreen.js` | Document invisible qui lit le son de l'onglet vers l'appareil choisi (`AudioContext.setSinkId`). |
+| `popup.html` / `popup.js` / `popup.css` | Fenêtre de l'extension : choix de la sortie, démarrage et arrêt. |
+| `icon.png` | Icône de l'extension. |
+
+Prérequis : Chrome, Edge ou Brave récent (**Chromium 116 ou plus**).
+
+### Installation en mode développeur
+
+1. Ouvrez la page des extensions du navigateur :
+   - Chrome / Brave : `chrome://extensions`
+   - Edge : `edge://extensions`
+2. Activez le **Mode développeur** (interrupteur en haut à droite pour Chrome
+   et Edge, en bas à gauche pour Brave).
+3. Cliquez sur **Charger l'extension non empaquetée** (Chrome, Brave) ou
+   **Charger l'extension décompressée** (Edge).
+4. Sélectionnez le dossier **`extension`** du projet (celui qui contient
+   `manifest.json`).
+5. L'extension « AudioSplit — Son de l'onglet » apparaît dans la barre d'outils
+   (épinglez-la si besoin).
+
+### Utilisation
+
+1. Ouvrez l'onglet à envoyer (YouTube, Deezer, un lecteur web…) et lancez la
+   lecture.
+2. Cliquez sur l'icône de l'extension : la fenêtre affiche l'onglet actif et
+   la liste des sorties audio.
+3. Choisissez la sortie, puis cliquez sur **Envoyer cet onglet vers cette
+   sortie**. Le badge « ON » apparaît sur l'icône de l'extension.
+4. Le son de cet onglet sort **uniquement** par la sortie choisie. Le reste du
+   navigateur (autres onglets, autres applications) reste sur la sortie
+   d'AudioSplit.
+5. Cliquez sur **Arrêter l'envoi** pour rendre le son de l'onglet à la sortie
+   normale. La capture s'arrête aussi si l'onglet est fermé ou si vous
+   démarrez la capture d'un autre onglet (« Remplacer la capture »).
+
+Remarques :
+
+- Par défaut, les noms des appareils peuvent être masqués par le navigateur
+  (« Sortie audio 1 », « Sortie audio 2 »…). Cliquez sur **Afficher les noms
+  des appareils** et acceptez l'autorisation micro : elle sert uniquement à
+  lire les noms des sorties.
+- Les pages internes du navigateur (`chrome://`, `edge://`, Web Store) ne
+  peuvent pas être capturées.
+- Une seule capture d'onglet à la fois.
+- L'extension est indépendante d'AudioSplit : elle fonctionne même si
+  l'application Windows est fermée. Elle ne demande aucun droit administrateur
+  et n'envoie aucune donnée sur le réseau.
+
+---
+
+## Où sont enregistrés les réglages
+
+| Réglage | Emplacement |
+| --- | --- |
+| Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
+| Profils et profil actif | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
+
+Le fichier de configuration est créé au premier enregistrement d'un profil.
+Exemple :
+
+```toml
+version = 1
+active_profile = "Jeu + navigateur"
+
+[[profiles]]
+name = "Jeu + navigateur"
+default_output = "{0.0.0.00000000}.{bcf792b3-1902-443a-ad5e-34a09c17af1e}"
+default_input = "{0.0.1.00000000}.{8ffa9463-54b6-47fb-88b9-40580db1cb94}"
+
+[[profiles.apps]]
+exe = "brave.exe"
+display_name = "Brave Browser"
+
+[[profiles.apps]]
+exe = "powershell.exe"
+display_name = "Windows PowerShell"
+output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
+```
+
+- `exe` est le nom de l'exécutable en minuscules : c'est la clé de
+  l'application.
+- `output` et `input` identifient un appareil ; leur absence signifie
+  « par défaut Windows ».
+- Si le fichier est illisible ou invalide, AudioSplit le met de côté
+  (`config.toml.invalide`) et repart sur des réglages vides avec un message
+  d'avertissement. Les valeurs incohérentes (profil actif inexistant, doublons)
+  sont corrigées au chargement.
+
+---
+
+## Limites connues
+
+- **Onglets** : Windows ne sépare pas les onglets d'un même navigateur (voir
+  l'astuce des deux navigateurs et l'extension Chromium).
+- **Applications visibles** : une application n'apparaît que lorsqu'elle a une
+  session audio active (elle joue ou enregistre du son).
+- **Basculement immédiat** : la plupart des applications changent de sortie
+  tout de suite ; quelques-unes doivent mettre la lecture en pause puis la
+  relancer pour recréer leur flux. Un redémarrage complet n'est jamais
+  nécessaire.
+- **Sons système** : les sons de Windows ne sont pas routés par application
+  (ils suivent la sortie par défaut).
+- **Applications protégées** : les applications qui utilisent un flux en mode
+  exclusif ou certains sons protégés (DRM) peuvent refuser d'être routés ou de
+  changer d'appareil.
+- **Appareil débranché** : l'application concernée affiche « Appareil
+  introuvable (débranché ?) » (en rouge dans la liste et en orange dans les
+  profils) jusqu'à ce que vous choisissiez un autre appareil ou « Par défaut ».
+  Un appareil débranché réapparaît automatiquement s'il est rebranché.
+- **Profils** : un profil ne contient que les applications présentes au moment
+  de l'enregistrement ; les autres applications ne sont pas modifiées. Un
+  profil actif n'écrase pas un réglage modifié à la main (il est alors
+  désactivé).
+- **Windows 10** : le routage par application demande Windows 11. Sur Windows
+  10, AudioSplit change seulement les appareils par défaut.
+- **Démarrage automatique** : non intégré ; utilisez un raccourci dans
+  `shell:startup`.
+- **Non inclus** (hors périmètre) : mélangeur avancé (égaliseur, effets,
+  mixage), streaming réseau, versions macOS ou Linux.
+- **Extension** : nécessite un navigateur Chromium 116 ou plus (Chrome, Edge,
+  Brave) ; les pages internes ne sont pas capturables et une seule capture
+  d'onglet peut être active à la fois.
+
+---
+
+## Messages d'erreur et dépannage
+
+| Message (interface) | Cause | Solution |
+| --- | --- | --- |
+| « Application introuvable : elle a peut-être été fermée. La liste va s'actualiser. » | L'application choisie n'a plus de session active. | Relancez la lecture ou l'application, puis actualisez (Ctrl+R). |
+| « Appareil introuvable (débranché ?) » (liste rouge / puce orange) | L'appareil mémorisé n'est plus branché ou n'est plus actif. | Rebranchez-le ou choisissez un autre appareil / « Par défaut ». |
+| « [Application] : Windows a refusé l'accès à cette application. Elle est peut-être protégée ou lancée par un autre utilisateur. » | Windows a refusé le routage de cette application. | Fermez l'application ou relancez-la sans élévation ; réessayez. |
+| « [Application] : Appareil introuvable : l'appareil de sortie a peut-être été fermé ou débranché. Actualisez la liste, puis réessayez. » (ou « le micro ») | L'appareil choisi n'est plus actif. | Rebranchez l'appareil ou choisissez « Par défaut ». |
+| « [Application] : Windows n'a pas pu appliquer ce réglage (code 0x…). » | Windows a refusé le routage. | Vérifiez l'appareil, relancez la lecture, réessayez. |
+| « Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez. » | L'appareil par défaut choisi a disparu. | Rebranchez-le ou actualisez (Ctrl+R). |
+| « Le changement d'appareil par défaut n'est pas disponible sur ce système. » | Interface Windows indisponible. | Mettez Windows à jour. |
+| « Le routage par application demande Windows 11. Mettez Windows à jour… » | Windows 10 ou build trop ancien. | Seuls les appareils par défaut sont modifiables. |
+| « Le routage par application de Windows 11 n'a pas pu être ouvert (code 0x…). » | Interface de routage indisponible. | Mettez Windows à jour ; redémarrez le service audio Windows. |
+| « Impossible de joindre le service audio de Windows (code 0x…). » | Service audio arrêté ou périphériques absents. | Vérifiez que le service « Audio Windows » est démarré et qu'un appareil est branché. |
+| « Impossible de lire le fichier de réglages … Les réglages par défaut seront utilisés. » | Fichier `config.toml` illisible. | Le fichier fautif est mis de côté ; recréez vos profils. |
+| « Impossible d'enregistrer les profils dans … » | Droits insuffisants sur `%APPDATA%`. | Vérifiez les droits du dossier `%APPDATA%\AudioSplit`. |
+| « Donnez un nom au profil (par exemple « Jeu + navigateur »). » / « Le nom du profil est trop long (48 caractères maximum). » / « Un profil porte déjà le nom « … ». Choisissez un autre nom. » | Nom vide, trop long (48 caractères max) ou déjà utilisé. | Choisissez un autre nom. |
+| « Aucune application audio détectée. Lancez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil. » | Aucune session active au moment de l'enregistrement. | Lancez une lecture puis réessayez. |
+| « Profil « … » appliqué : … » / « Profil « … » — [Application] : … » | Erreur pendant l'application d'un profil (appareil débranché…). | Corrigez l'appareil ; le profil réessaie toutes les 6 secondes. |
+| « Windows n'a pas pu changer l'appareil par défaut (code 0x…). » | Refus de Windows. | Vérifiez l'appareil choisi, réessayez. |
+| « Impossible de préparer l'icône de la zone de notification : … » / « Impossible d'afficher l'icône dans la zone de notification : … » (suivi de « La fenêtre fonctionne quand même… ») | Icône de notification indisponible. | La fenêtre reste utilisable ; pour tout arrêter, fermez le processus `audiosplit.exe` (gestionnaire de tâches). |
+
+En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
+(appareils, applications, routages) sans rien modifier.
+
+---
+
+## Architecture du projet
+
+```text
+.
+├── Cargo.toml                 # dépendances, licence et profils de compilation
+├── Cargo.lock                 # versions exactes des dépendances
+├── build.rs                   # icône, version et ressources Windows
+├── LICENSE                    # licence GNU GPL v3 (texte complet)
+├── installer/
+│   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
+│   └── build.ps1              # compile la version publiée puis l'installateur
+├── dist/                      # (créé au besoin) installateur .exe produit
+├── assets/
+│   ├── icon.ico               # icône de l'exécutable (16, 32, 48, 256 px)
+│   └── icon.png               # aperçu 256 px
+├── examples/
+│   └── make_icon.rs           # génère assets/icon.ico et icon.png
+├── extension/                 # extension Chromium (phase 2, optionnelle)
+│   ├── manifest.json
+│   ├── background.js
+│   ├── offscreen.html / offscreen.js
+│   ├── popup.html / popup.js / popup.css
+│   └── icon.png
+└── src/
+    ├── main.rs                # point d'entrée, options --diagnostic / --version
+    ├── config.rs              # configuration TOML, profils, validation
+    ├── icon.rs                # icône dessinée par code (aucune image requise)
+    ├── tray.rs                # icône et menu de la zone de notification
+    ├── audio/
+    │   ├── mod.rs             # types partagés (Flow, DeviceInfo, Snapshot, Command…)
+    │   ├── engine.rs          # fil de travail : WASAPI, routage, veilleur de profils
+    │   ├── policy_config.rs   # interface COM non documentée IAudioPolicyConfigFactory
+    │   └── win.rs             # utilitaires Win32 (processus, icônes, version…)
+    └── ui/
+        ├── mod.rs             # état de l'interface, barre latérale, barre du haut, toasts
+        ├── theme.rs           # palette, styles, icônes vectorielles, listes déroulantes
+        ├── dashboard.rs       # page Tableau de bord
+        ├── profiles.rs        # page Profils
+        └── help.rs            # page Aide
+```
+
+Séparation des rôles :
+
+- **Couche audio Windows** (`src/audio/`) : elle possède tous les objets COM et
+  tourne dans un **fil de travail** dédié. L'interface ne touche jamais à COM :
+  elle envoie des `Command` (changer un appareil par défaut, régler une
+  application, activer un profil, actualiser) et reçoit des `Snapshot` (état
+  complet) et des `Notice` (messages en français).
+  - Énumération : `IMMDeviceEnumerator`, `IAudioSessionManager2`,
+    `IAudioSessionEnumerator`, `IAudioSessionControl2` (WASAPI).
+  - Routage par application : `IAudioPolicyConfigFactory` (Windows 11),
+    méthodes `SetPersistedDefaultAudioEndpoint` /
+    `GetPersistedDefaultAudioEndpoint`, appelées par COM direct (vtable) car
+    l'interface n'est pas documentée. **Tout ce code est isolé et commenté dans
+    `src/audio/policy_config.rs`.** Les trois rôles (`eMultimedia`, `eConsole`,
+    `eCommunications`) sont réglés ensemble ; la lecture se fait sur
+    `eMultimedia`.
+  - Appareils par défaut : `IPolicyConfig::SetDefaultEndpoint` (rôles console,
+    multimédia, communications).
+  - Le veilleur de profil actif réessaie toutes les 6 secondes les
+    applications qui ont échoué (appareil débranché) et ne répète pas les
+    messages d'erreur identiques.
+- **Logique des profils** (`src/config.rs` + veilleur dans `engine.rs`) :
+  lecture/écriture TOML sous `%APPDATA%\AudioSplit`, validation, nettoyage,
+  sauvegarde du fichier invalide, application et suivi du profil actif.
+- **Interface** (`src/ui/`) : `eframe` / `egui`, thème clair, aucune ressource
+  externe. Les icônes d'applications sont extraites des exécutables (vrai
+  bitmap du `HICON`, redimensionné proprement) ; à défaut, un avatar coloré
+  avec les initiales est dessiné.
+
+---
+
+## Tests et diagnostic
+
+```powershell
+cargo test
+```
+
+Tests unitaires inclus :
+
+- `config.rs` : création, chargement, sauvegarde, validité du TOML, doublons,
+  fichier invalide mis de côté, profil actif incohérent.
+- `audio::policy_config` : format de l'identifiant d'appareil (sortie et
+  entrée) et aller-retour.
+- `audio::engine` : textes d'erreur en français, choix des processus ciblés,
+  mise en forme des noms.
+
+Diagnostic sans fenêtre ni modification :
+
+```powershell
+.\target\release\audiosplit.exe --diagnostic
+```
+
+Exemple de sortie :
+
+```text
+AudioSplit 1.0.0 — diagnostic
+Build Windows : 26200
+Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
+Routage par application : disponible
+
+Sorties (3) :
+  - Haut-parleurs (Realtek(R) Audio)  {0.0.0.00000000}.{…}
+  - casque Realtek HD Audio 2nd output (Realtek(R) Audio) [par défaut]  {0.0.0.00000000}.{…}
+  …
+
+Applications actives (2) :
+  - Brave Browser (brave.exe) [son] — sortie : par défaut · micro : par défaut · pids sortie [14456] / entrée []
+  - Windows PowerShell (powershell.exe) [son] — sortie : Haut-parleurs (Realtek(R) Audio) · micro : par défaut · pids sortie [17112] / entrée []
+```
+
+---
+
+## Licence
+
+AudioSplit est un logiciel libre, publié sous la **licence GNU General Public
+License, version 3** (ou toute version ultérieure ; identifiant SPDX :
+`GPL-3.0-or-later`). Le texte complet est dans le fichier [LICENSE](LICENSE).
+
+Copyright (C) 2026 Warfare01.
+
+Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE
+GARANTIE, sans même la garantie implicite de COMMERCIALISATION ou D'ADAPTATION
+À UN USAGE PARTICULIER. Consultez la licence pour plus de détails.
+
+Vous pouvez redistribuer et modifier AudioSplit selon les termes de la licence
+GPL v3 ; toute version modifiée distribuée doit rester sous cette même licence
+et fournir son code source. Les dépendances (eframe, egui, tray-icon, windows,
+serde, toml, winresource, image) gardent leurs propres licences, compatibles
+avec la GPL v3.

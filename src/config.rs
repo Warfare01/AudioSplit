@@ -1,0 +1,407 @@
+//! Réglages persistants : profils et profil actif.
+//!
+//! Le fichier est stocké en TOML sous `%APPDATA%\AudioSplit\config.toml`.
+//! Les routages « en direct » (sortie et micro de chaque application) sont
+//! mémorisés par Windows 11 lui-même ; ce fichier ne contient que les profils
+//! et le nom du profil actif.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Dossier créé dans `%APPDATA%`.
+pub const APP_DIR: &str = "AudioSplit";
+/// Nom du fichier de réglages.
+pub const CONFIG_FILE: &str = "config.toml";
+/// Version du format de fichier.
+pub const CONFIG_VERSION: u32 = 1;
+/// Longueur maximale d'un nom de profil (en caractères).
+pub const MAX_PROFILE_NAME: usize = 48;
+
+/// Réglages complets de l'application.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+}
+
+fn default_version() -> u32 {
+    CONFIG_VERSION
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            active_profile: None,
+            profiles: Vec::new(),
+        }
+    }
+}
+
+/// Ensemble de routages enregistré sous un nom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    /// Sortie par défaut de Windows au moment de l'enregistrement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_output: Option<String>,
+    /// Entrée par défaut de Windows au moment de l'enregistrement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_input: Option<String>,
+    #[serde(default)]
+    pub apps: Vec<ProfileApp>,
+}
+
+/// Routage d'une application dans un profil.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileApp {
+    /// Clé de l'application : nom de l'exécutable en minuscules.
+    pub exe: String,
+    /// Nom lisible au moment de l'enregistrement (pour l'affichage).
+    #[serde(default)]
+    pub display_name: String,
+    /// Sortie choisie (`None` = suivre la sortie par défaut de Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// Micro choisi (`None` = suivre l'entrée par défaut de Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+}
+
+impl Config {
+    /// Chemin du fichier de réglages : `%APPDATA%\AudioSplit\config.toml`.
+    pub fn path() -> PathBuf {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let mut path = PathBuf::from(appdata);
+            path.push(APP_DIR);
+            path.push(CONFIG_FILE);
+            path
+        } else {
+            std::env::temp_dir().join(APP_DIR).join(CONFIG_FILE)
+        }
+    }
+
+    /// Charge les réglages. Renvoie aussi un éventuel avertissement en français
+    /// (fichier illisible mis de côté, par exemple).
+    pub fn load() -> (Config, Option<String>) {
+        Self::load_from(&Self::path())
+    }
+
+    /// Variante de [`Config::load`] avec un chemin explicite (utilisée par les tests).
+    pub fn load_from(path: &Path) -> (Config, Option<String>) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (Config::default(), None);
+            }
+            Err(error) => {
+                return (
+                    Config::default(),
+                    Some(format!(
+                        "Impossible de lire le fichier de réglages « {} » : {error}. Les réglages par défaut seront utilisés.",
+                        path.display()
+                    )),
+                );
+            }
+        };
+
+        match toml::from_str::<Config>(&text) {
+            Ok(mut config) => {
+                config.sanitize();
+                (config, None)
+            }
+            Err(_) => {
+                // On met le fichier abîmé de côté pour ne pas le perdre.
+                let backup = path.with_extension("toml.invalide");
+                let moved = std::fs::rename(path, &backup).is_ok()
+                    || std::fs::copy(path, &backup).is_ok();
+                let warning = if moved {
+                    format!(
+                        "Le fichier de réglages était illisible. Il a été mis de côté dans « {} » et un nouveau fichier sera créé.",
+                        backup.display()
+                    )
+                } else {
+                    "Le fichier de réglages était illisible. Les réglages par défaut seront utilisés.".to_string()
+                };
+                (Config::default(), Some(warning))
+            }
+        }
+    }
+
+    /// Enregistre les réglages dans `%APPDATA%\AudioSplit\config.toml`.
+    pub fn save(&self) -> Result<(), String> {
+        self.save_to(&Self::path())
+    }
+
+    /// Variante de [`Config::save`] avec un chemin explicite.
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                return Err(format!(
+                    "Impossible de créer le dossier de réglages « {} » : {error}",
+                    parent.display()
+                ));
+            }
+        }
+        let text = toml::to_string_pretty(self)
+            .map_err(|error| format!("Impossible de préparer les réglages : {error}"))?;
+        // Écriture dans un fichier temporaire puis renommage : le fichier
+        // existant n'est jamais à moitié écrasé.
+        let temp = path.with_extension("toml.tmp");
+        if let Err(error) = std::fs::write(&temp, text.as_bytes()) {
+            return Err(format!(
+                "Impossible d'enregistrer les réglages dans « {} » : {error}",
+                path.display()
+            ));
+        }
+        if let Err(error) = std::fs::rename(&temp, path) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!(
+                "Impossible d'enregistrer les réglages dans « {} » : {error}",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Nettoie les données lues : noms vides retirés, doublons fusionnés,
+    /// profil actif recalé sur un profil existant.
+    pub fn sanitize(&mut self) {
+        self.version = CONFIG_VERSION;
+        let mut profiles: Vec<Profile> = Vec::new();
+        for profile in self.profiles.drain(..) {
+            let name = profile.name.trim().to_string();
+            if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME {
+                continue;
+            }
+            if profiles
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(&name))
+            {
+                continue;
+            }
+            let mut apps: Vec<ProfileApp> = Vec::new();
+            for mut app in profile.apps {
+                app.exe = app.exe.trim().to_lowercase();
+                if app.exe.is_empty() {
+                    continue;
+                }
+                app.display_name = app.display_name.trim().to_string();
+                app.output = app.output.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                app.input = app.input.take().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                if let Some(existing) = apps.iter_mut().find(|a| a.exe == app.exe) {
+                    *existing = app;
+                } else {
+                    apps.push(app);
+                }
+            }
+            profiles.push(Profile {
+                name,
+                default_output: profile.default_output.filter(|s| !s.trim().is_empty()),
+                default_input: profile.default_input.filter(|s| !s.trim().is_empty()),
+                apps,
+            });
+        }
+        self.profiles = profiles;
+        self.active_profile = self.active_profile.take().and_then(|active| {
+            self.profiles
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(active.trim()))
+                .map(|p| p.name.clone())
+        });
+    }
+
+    /// Cherche un profil par son nom (sans tenir compte de la casse).
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        self.profiles
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// Vrai si un profil porte déjà ce nom (sans tenir compte de la casse).
+    pub fn has_profile(&self, name: &str) -> bool {
+        self.profile(name).is_some()
+    }
+
+    /// Vérifie qu'un nom de profil est acceptable. Renvoie un message
+    /// d'erreur en français, ou `None` si le nom convient.
+    pub fn validate_new_profile_name(&self, name: &str) -> Option<String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Some(
+                "Donnez un nom au profil (par exemple « Jeu + navigateur »).".to_string(),
+            );
+        }
+        if trimmed.chars().count() > MAX_PROFILE_NAME {
+            return Some(format!(
+                "Le nom du profil est trop long ({MAX_PROFILE_NAME} caractères maximum)."
+            ));
+        }
+        if self.has_profile(trimmed) {
+            return Some(format!(
+                "Un profil porte déjà le nom « {trimmed} ». Choisissez un autre nom."
+            ));
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    fn temp_path(label: &str) -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!(
+            "audiosplit-test-{}-{}-{n}",
+            std::process::id(),
+            label
+        ));
+        dir.join("config.toml")
+    }
+
+    fn sample_config() -> Config {
+        Config {
+            version: CONFIG_VERSION,
+            active_profile: Some("Jeu + navigateur".to_string()),
+            profiles: vec![Profile {
+                name: "Jeu + navigateur".to_string(),
+                default_output: Some("{0.0.0.00000000}.{out}".to_string()),
+                default_input: None,
+                apps: vec![
+                    ProfileApp {
+                        exe: "chrome.exe".to_string(),
+                        display_name: "Google Chrome".to_string(),
+                        output: Some("{0.0.0.00000000}.{ecouteurs}".to_string()),
+                        input: None,
+                    },
+                    ProfileApp {
+                        exe: "discord.exe".to_string(),
+                        display_name: "Discord".to_string(),
+                        output: Some("{0.0.0.00000000}.{casque}".to_string()),
+                        input: Some("{0.0.1.00000000}.{micro}".to_string()),
+                    },
+                ],
+            }],
+        }
+    }
+
+    #[test]
+    fn save_then_load_roundtrip() {
+        let path = temp_path("roundtrip");
+        let config = sample_config();
+        config.save_to(&path).expect("enregistrement");
+        let (loaded, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(loaded, config);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn saved_file_is_readable_toml() {
+        let path = temp_path("readable");
+        sample_config().save_to(&path).expect("enregistrement");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("active_profile = \"Jeu + navigateur\""));
+        assert!(text.contains("[[profiles]]"));
+        assert!(text.contains("[[profiles.apps]]"));
+        assert!(text.contains("exe = \"chrome.exe\""));
+        // Les valeurs None ne doivent pas apparaître.
+        assert!(!text.contains("input = \"\""));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn missing_file_gives_default_config() {
+        let path = temp_path("missing");
+        let (loaded, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(loaded, Config::default());
+    }
+
+    #[test]
+    fn invalid_file_is_backed_up() {
+        let path = temp_path("invalid");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "ceci n'est pas du [[[toml").unwrap();
+        let (loaded, warning) = Config::load_from(&path);
+        assert_eq!(loaded, Config::default());
+        let warning = warning.expect("avertissement attendu");
+        assert!(warning.contains("illisible"));
+        assert!(path.with_extension("toml.invalide").exists());
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn sanitize_removes_duplicates_and_fixes_active() {
+        let mut config = Config {
+            version: 0,
+            active_profile: Some("  autre  ".to_string()),
+            profiles: vec![
+                Profile {
+                    name: "  Jeu  ".into(),
+                    default_output: None,
+                    default_input: None,
+                    apps: vec![],
+                },
+                Profile {
+                    name: "jeu".into(),
+                    default_output: None,
+                    default_input: None,
+                    apps: vec![],
+                },
+                Profile {
+                    name: "   ".into(),
+                    default_output: None,
+                    default_input: None,
+                    apps: vec![],
+                },
+            ],
+        };
+        config.sanitize();
+        assert_eq!(config.profiles.len(), 1);
+        assert_eq!(config.profiles[0].name, "Jeu");
+        assert_eq!(config.active_profile, None);
+        assert_eq!(config.version, CONFIG_VERSION);
+    }
+
+    #[test]
+    fn profile_name_validation() {
+        let config = sample_config();
+        assert!(config.validate_new_profile_name("   ").is_some());
+        assert!(config.validate_new_profile_name("jeu + navigateur").is_some());
+        assert!(
+            config
+                .validate_new_profile_name(&"x".repeat(MAX_PROFILE_NAME + 1))
+                .is_some()
+        );
+        assert!(config.validate_new_profile_name("Travail").is_none());
+    }
+
+    #[test]
+    fn partial_toml_uses_defaults() {
+        let path = temp_path("partial");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "[[profiles]]\nname = \"Musique\"\n[[profiles.apps]]\nexe = \"Spotify.exe\"\n",
+        )
+        .unwrap();
+        let (config, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(config.version, CONFIG_VERSION);
+        assert_eq!(config.profiles.len(), 1);
+        assert_eq!(config.profiles[0].apps[0].exe, "spotify.exe");
+        assert_eq!(config.profiles[0].apps[0].output, None);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}

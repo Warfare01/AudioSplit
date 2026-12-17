@@ -1,0 +1,181 @@
+//! Page « Aide » : limite des onglets, astuce des deux navigateurs, zone de
+//! notification et limites connues.
+
+use eframe::egui;
+use egui::{Color32, Frame, Margin, RichText, Stroke, Ui, vec2};
+
+use super::theme;
+use super::App;
+
+impl App {
+    pub(crate) fn help_page(&mut self, ui: &mut Ui) {
+        help_card(ui, None, "Pourquoi les onglets d'un navigateur ne peuvent pas être séparés", |ui| {
+            help_paragraph(
+                ui,
+                "Windows voit tous les onglets d'un même navigateur (Chrome, Edge, Firefox…) comme une seule et même application. Tous les onglets utilisent donc la même sortie et le même micro. AudioSplit ne peut pas changer cette limite de Windows.",
+            );
+        });
+        ui.add_space(12.0);
+
+        help_card(
+            ui,
+            Some(theme::ACCENT_LIGHT),
+            "L'astuce des deux navigateurs",
+            |ui| {
+                help_paragraph(
+                    ui,
+                    "Chaque navigateur est une application distincte pour Windows. Utilisez-en deux : chacun reçoit sa propre sortie et son propre micro.",
+                );
+                ui.add_space(8.0);
+                help_step(ui, 1, "Ouvrez deux navigateurs différents : par exemple Chrome pour YouTube et Edge (ou Firefox) pour Netflix.");
+                help_step(ui, 2, "Lancez une lecture dans chacun pour qu'ils apparaissent dans le tableau de bord.");
+                help_step(ui, 3, "Envoyez Chrome vers vos écouteurs et Edge (ou Firefox) vers votre casque.");
+                help_step(ui, 4, "Enregistrez un profil « Jeu + navigateur » : vous retrouverez ce réglage en un clic.");
+                ui.add_space(8.0);
+                help_paragraph(
+                    ui,
+                    "La même astuce fonctionne pour le micro : deux navigateurs peuvent utiliser deux micros différents.",
+                );
+            },
+        );
+        ui.add_space(12.0);
+
+        help_card(ui, None, "Comment AudioSplit agit sur le son", |ui| {
+            help_paragraph(
+                ui,
+                "AudioSplit utilise la fonction de routage par application de Windows 11, la même que le mélangeur de volume. Le choix est enregistré par Windows : il reste actif même quand AudioSplit est fermé.",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
+                "La plupart des applications basculent immédiatement. Certaines gardent leur flux audio ouvert : si le son reste sur l'ancien appareil, mettez la lecture en pause puis relancez-la. Aucun redémarrage de l'application n'est nécessaire.",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
+                "Aucune donnée ne quitte votre ordinateur et aucun droit administrateur n'est demandé.",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
+                "AudioSplit est un logiciel libre, publié sous licence GNU GPL v3. Le texte de la licence se trouve dans le fichier LICENSE, à côté de l'application (dossier d'installation ou archive).",
+            );
+        });
+        ui.add_space(12.0);
+
+        help_card(ui, None, "La zone de notification et les profils", |ui| {
+            help_paragraph(
+                ui,
+                "Fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ».",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
+                "Un profil actif s'applique immédiatement aux applications ouvertes, puis à chaque application listée dès qu'elle démarre. Un réglage modifié à la main désactive le profil actif : le profil reste enregistré, il ne s'applique simplement plus tout seul. Raccourci : Ctrl+R actualise la liste.",
+            );
+        });
+        ui.add_space(12.0);
+
+        help_card(ui, None, "Limites connues", |ui| {
+            help_bullet(ui, "Une application n'apparaît dans le tableau de bord que lorsqu'elle joue ou enregistre du son.");
+            help_bullet(ui, "Les sons système de Windows ne sont pas routés par application.");
+            help_bullet(ui, "Un profil agit sur les applications présentes au moment de son enregistrement. Les autres ne sont pas modifiées.");
+            help_bullet(ui, "Si un appareil est débranché, l'application concernée affiche « Appareil introuvable » jusqu'à ce que vous choisissiez un autre appareil.");
+            help_bullet(ui, "Le routage par application demande Windows 11. Le changement des appareils par défaut reste possible.");
+            help_bullet(ui, "L'extension Chromium optionnelle (phase 2) se trouve dans le dossier « extension » du projet ; le README explique son installation en mode développeur.");
+        });
+    }
+}
+
+fn help_card(
+    ui: &mut Ui,
+    accent: Option<Color32>,
+    heading: &str,
+    add_contents: impl FnOnce(&mut Ui),
+) {
+    let frame = match accent {
+        Some(color) => Frame::NONE
+            .fill(theme::CARD)
+            .stroke(Stroke::new(1.0, color))
+            .corner_radius(14)
+            .inner_margin(Margin::same(18))
+            .shadow(theme::card_shadow()),
+        None => theme::card(),
+    };
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if let Some(color) = accent {
+            ui.horizontal(|ui| {
+                // Petit trait de couleur à gauche du titre.
+                let (rect, _) = ui.allocate_exact_size(vec2(4.0, 20.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, egui::CornerRadius::same(2), color);
+                ui.label(
+                    RichText::new(heading)
+                        .size(15.5)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+            });
+        } else {
+            ui.label(
+                RichText::new(heading)
+                    .size(15.5)
+                    .strong()
+                    .color(theme::TEXT),
+            );
+        }
+        ui.add_space(8.0);
+        add_contents(ui);
+    });
+}
+
+fn help_paragraph(ui: &mut Ui, text: &str) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .size(13.0)
+                .color(theme::TEXT_MUTED),
+        )
+        .wrap(),
+    );
+}
+
+fn help_step(ui: &mut Ui, number: u32, text: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(rect.center(), 11.0, theme::ACCENT_SOFT);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            number.to_string(),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            theme::ACCENT,
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(text)
+                    .size(13.0)
+                    .color(theme::TEXT_MUTED),
+            )
+            .wrap(),
+        );
+    });
+}
+
+fn help_bullet(ui: &mut Ui, text: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(14.0, 18.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(rect.center(), 2.5, theme::ACCENT_LIGHT);
+        ui.add(
+            egui::Label::new(
+                RichText::new(text)
+                    .size(13.0)
+                    .color(theme::TEXT_MUTED),
+            )
+            .wrap(),
+        );
+    });
+}

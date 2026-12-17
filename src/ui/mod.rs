@@ -1,0 +1,744 @@
+//! Interface graphique : fenêtre unique avec barre latérale, tableau de bord,
+//! profils et aide.
+
+pub mod dashboard;
+pub mod help;
+pub mod profiles;
+pub mod theme;
+
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use egui::{
+    Align, Color32, Frame, Layout, Margin, RichText, Sense, Stroke, TextureHandle, Ui, vec2,
+};
+
+use crate::audio::{
+    Command, Flow, Notice, NoticeLevel, RouteWant, Snapshot, Worker, WorkerMessage,
+};
+use crate::config::{Config, Profile, ProfileApp};
+use crate::icon;
+use crate::tray::Tray;
+
+pub const APP_NAME: &str = "AudioSplit";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Pages de la fenêtre principale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Dashboard,
+    Profiles,
+    Help,
+}
+
+/// Message éphémère affiché en bas à droite de la fenêtre.
+pub struct Toast {
+    pub level: NoticeLevel,
+    pub text: String,
+    pub created: Instant,
+}
+
+impl Toast {
+    fn ttl(&self) -> Duration {
+        match self.level {
+            NoticeLevel::Error => Duration::from_secs(11),
+            _ => Duration::from_secs(6),
+        }
+    }
+}
+
+/// État complet de l'interface.
+pub struct App {
+    pub(crate) worker_tx: Sender<Command>,
+    pub(crate) worker_rx: Receiver<WorkerMessage>,
+    pub(crate) snapshot: Snapshot,
+    pub(crate) config: Config,
+    pub(crate) page: Page,
+    pub(crate) textures: HashMap<String, TextureHandle>,
+    pub(crate) brand_texture: Option<TextureHandle>,
+    pub(crate) toasts: Vec<Toast>,
+    pub(crate) profile_name_input: String,
+    pub(crate) confirm_delete: Option<String>,
+    pub(crate) config_path: String,
+    pub(crate) _tray: Option<Tray>,
+}
+
+impl App {
+    /// Construit l'application. Le fil audio tourne déjà et enverra sa première photo.
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        worker: Worker,
+        config: Config,
+        startup_issues: Vec<String>,
+        tray: Option<Tray>,
+    ) -> Self {
+        theme::install(&cc.egui_ctx);
+
+        let brand = icon::render_icon(96);
+        let brand_texture = Some(cc.egui_ctx.load_texture(
+            "audiosplit-brand",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [brand.width as usize, brand.height as usize],
+                &brand.pixels,
+            ),
+            egui::TextureOptions::LINEAR,
+        ));
+
+        let mut app = Self {
+            worker_tx: worker.tx,
+            worker_rx: worker.rx,
+            snapshot: Snapshot::default(),
+            config,
+            page: Page::Dashboard,
+            textures: HashMap::new(),
+            brand_texture,
+            toasts: Vec::new(),
+            profile_name_input: String::new(),
+            confirm_delete: None,
+            config_path: Config::path().display().to_string(),
+            _tray: tray,
+        };
+
+        for issue in startup_issues {
+            app.push_toast(Notice::error(issue));
+        }
+
+        // Si un profil était actif à la dernière fermeture, il reprend son rôle :
+        // les applications listées sont routées dès qu'elles démarrent.
+        if let Some(name) = app.config.active_profile.clone() {
+            match app.config.profile(&name) {
+                Some(profile) => {
+                    let wants = profile_wants(profile);
+                    app.send(Command::SetProfileWants {
+                        profile: Some(profile.name.clone()),
+                        wants: Some(wants),
+                    });
+                }
+                None => {
+                    app.config.active_profile = None;
+                    let _ = app.config.save();
+                }
+            }
+        }
+
+        app
+    }
+
+    // -----------------------------------------------------------------------
+    // Actions
+    // -----------------------------------------------------------------------
+
+    pub(crate) fn send(&self, command: Command) {
+        let _ = self.worker_tx.send(command);
+    }
+
+    pub(crate) fn refresh(&self) {
+        self.send(Command::Refresh);
+    }
+
+    pub(crate) fn push_toast(&mut self, notice: Notice) {
+        self.toasts.push(Toast {
+            level: notice.level,
+            text: notice.text,
+            created: Instant::now(),
+        });
+        // On garde les quatre messages les plus récents.
+        while self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub(crate) fn save_config(&mut self) -> bool {
+        match self.config.save() {
+            Ok(()) => true,
+            Err(error) => {
+                self.push_toast(Notice::error(error));
+                false
+            }
+        }
+    }
+
+    fn handle_worker_messages(&mut self, ctx: &egui::Context) {
+        while let Ok(message) = self.worker_rx.try_recv() {
+            match message {
+                WorkerMessage::Snapshot(snapshot) => {
+                    self.snapshot = snapshot;
+                    self.ensure_app_textures(ctx);
+                }
+                WorkerMessage::Notice(notice) => self.push_toast(notice),
+            }
+        }
+    }
+
+    fn ensure_app_textures(&mut self, ctx: &egui::Context) {
+        for app in &self.snapshot.apps {
+            let key = &app.info.key;
+            if self.textures.contains_key(key) {
+                continue;
+            }
+            if let Some(icon) = &app.info.icon {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [icon.width as usize, icon.height as usize],
+                    &icon.pixels,
+                );
+                let texture = ctx.load_texture(
+                    format!("app-icon:{key}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.textures.insert(key.clone(), texture);
+            }
+        }
+    }
+
+    /// Changement manuel de la sortie ou du micro d'une application.
+    pub(crate) fn on_app_route_change(
+        &mut self,
+        key: &str,
+        flow: Flow,
+        device: Option<String>,
+    ) {
+        self.send(Command::SetAppRoute {
+            key: key.to_string(),
+            flow,
+            device,
+        });
+        // Un réglage manuel désactive le profil actif pour que le veilleur ne
+        // réapplique pas l'ancien choix à la prochaine lecture.
+        if let Some(active) = self.config.active_profile.take() {
+            self.send(Command::SetProfileWants {
+                profile: None,
+                wants: None,
+            });
+            self.save_config();
+            self.push_toast(Notice::info(format!(
+                "Profil « {active} » désactivé : vous avez modifié un réglage à la main."
+            )));
+        }
+    }
+
+    pub(crate) fn on_default_device_change(&mut self, flow: Flow, device_id: String) {
+        self.send(Command::SetDefaultDevice { flow, device_id });
+    }
+
+    /// Enregistre les réglages actuels sous un nouveau nom de profil.
+    pub(crate) fn save_current_as_profile(&mut self) {
+        let name = self.profile_name_input.trim().to_string();
+        if let Some(error) = self.config.validate_new_profile_name(&name) {
+            self.push_toast(Notice::error(error));
+            return;
+        }
+        if self.snapshot.apps.is_empty() {
+            self.push_toast(Notice::error(
+                "Aucune application audio détectée. Lancez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil.",
+            ));
+            return;
+        }
+        let apps: Vec<ProfileApp> = self
+            .snapshot
+            .apps
+            .iter()
+            .map(|app| ProfileApp {
+                exe: app.info.key.clone(),
+                display_name: app.info.name.clone(),
+                output: app.output_route.clone(),
+                input: app.input_route.clone(),
+            })
+            .collect();
+        let count = apps.len();
+        let profile = Profile {
+            name: name.clone(),
+            default_output: self.snapshot.devices.default_output.clone(),
+            default_input: self.snapshot.devices.default_input.clone(),
+            apps,
+        };
+        self.config.profiles.push(profile);
+        if self.save_config() {
+            self.profile_name_input.clear();
+            self.push_toast(Notice::success(format!(
+                "Profil « {name} » enregistré ({count} application(s)). Cliquez sur « Appliquer » pour l'activer."
+            )));
+        }
+    }
+
+    /// Applique un profil : appareils par défaut mémorisés, puis routage de
+    /// chaque application (immédiatement si elle tourne, à son démarrage sinon).
+    pub(crate) fn apply_profile(&mut self, name: &str) {
+        let Some(profile) = self.config.profile(name).cloned() else {
+            return;
+        };
+        for (flow, saved) in [
+            (Flow::Output, profile.default_output.clone()),
+            (Flow::Input, profile.default_input.clone()),
+        ] {
+            let Some(device_id) = saved else {
+                continue;
+            };
+            if self.snapshot.devices.find(flow, &device_id).is_none() {
+                let label = match flow {
+                    Flow::Output => "la sortie par défaut enregistrée est introuvable (appareil débranché ?).",
+                    Flow::Input => "le micro par défaut enregistré est introuvable (appareil débranché ?).",
+                };
+                self.push_toast(Notice::error(format!(
+                    "Profil « {} » : {label} Rebranchez l'appareil, puis réappliquez le profil.",
+                    profile.name
+                )));
+                continue;
+            }
+            let already_default = self
+                .snapshot
+                .devices
+                .default_id(flow)
+                .map(|current| current.eq_ignore_ascii_case(&device_id))
+                .unwrap_or(false);
+            if !already_default {
+                self.send(Command::SetDefaultDevice { flow, device_id });
+            }
+        }
+
+        self.config.active_profile = Some(profile.name.clone());
+        self.save_config();
+        let wants = profile_wants(&profile);
+        self.send(Command::SetProfileWants {
+            profile: Some(profile.name.clone()),
+            wants: Some(wants),
+        });
+    }
+
+    pub(crate) fn deactivate_profile(&mut self) {
+        if let Some(active) = self.config.active_profile.take() {
+            self.save_config();
+            self.send(Command::SetProfileWants {
+                profile: None,
+                wants: None,
+            });
+            self.push_toast(Notice::info(format!(
+                "Profil « {active} » désactivé. Chaque application garde son réglage actuel."
+            )));
+        }
+    }
+
+    /// Supprime le profil en attente de confirmation.
+    pub(crate) fn confirm_delete_profile(&mut self) {
+        let Some(name) = self.confirm_delete.take() else {
+            return;
+        };
+        let was_active = self
+            .config
+            .active_profile
+            .as_deref()
+            .map(|active| active.eq_ignore_ascii_case(&name))
+            .unwrap_or(false);
+        self.config
+            .profiles
+            .retain(|profile| !profile.name.eq_ignore_ascii_case(&name));
+        if was_active {
+            self.config.active_profile = None;
+            self.send(Command::SetProfileWants {
+                profile: None,
+                wants: None,
+            });
+        }
+        if self.save_config() {
+            self.push_toast(Notice::success(format!("Profil « {name} » supprimé.")));
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Structure de la fenêtre
+    // -----------------------------------------------------------------------
+
+    fn sidebar(&mut self, ui: &mut Ui) {
+        let sidebar_frame = Frame::NONE
+            .fill(theme::SIDEBAR_BG)
+            .inner_margin(Margin {
+                left: 16,
+                right: 16,
+                top: 20,
+                bottom: 16,
+            });
+        egui::Panel::left("audiosplit-sidebar")
+            .exact_size(236.0)
+            .resizable(false)
+            .frame(sidebar_frame)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+
+                // Marque
+                ui.horizontal(|ui| {
+                    if let Some(texture) = &self.brand_texture {
+                        ui.add(egui::Image::new((texture.id(), vec2(40.0, 40.0))));
+                    }
+                    ui.vertical(|ui| {
+                        ui.add_space(1.0);
+                        ui.label(
+                            RichText::new(APP_NAME)
+                                .size(19.0)
+                                .strong()
+                                .color(Color32::WHITE),
+                        );
+                        ui.label(
+                            RichText::new("Routage audio par application")
+                                .size(11.0)
+                                .color(theme::SIDEBAR_MUTED),
+                        );
+                    });
+                });
+
+                ui.add_space(28.0);
+                ui.label(
+                    RichText::new("MENU")
+                        .size(10.5)
+                        .strong()
+                        .color(theme::SIDEBAR_MUTED),
+                );
+                ui.add_space(6.0);
+
+                let profile_count = self.config.profiles.len();
+                if theme::nav_item(
+                    ui,
+                    self.page == Page::Dashboard,
+                    theme::NavIcon::Dashboard,
+                    "Tableau de bord",
+                    None,
+                ) {
+                    self.page = Page::Dashboard;
+                }
+                ui.add_space(2.0);
+                if theme::nav_item(
+                    ui,
+                    self.page == Page::Profiles,
+                    theme::NavIcon::Profiles,
+                    "Profils",
+                    (profile_count > 0).then(|| profile_count.to_string()),
+                ) {
+                    self.page = Page::Profiles;
+                }
+                ui.add_space(2.0);
+                if theme::nav_item(
+                    ui,
+                    self.page == Page::Help,
+                    theme::NavIcon::Help,
+                    "Aide",
+                    None,
+                ) {
+                    self.page = Page::Help;
+                }
+
+                // Bas de la barre : état du service et rappel.
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.label(
+                        RichText::new(format!("{APP_NAME} {APP_VERSION}"))
+                            .size(11.0)
+                            .color(theme::SIDEBAR_MUTED),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(
+                            "Fermer la fenêtre laisse AudioSplit actif dans la zone de notification.",
+                        )
+                        .size(11.0)
+                        .color(theme::SIDEBAR_MUTED),
+                    );
+                    ui.add_space(12.0);
+
+                    let (dot_color, status) = if self.snapshot.updated_at.is_none() {
+                        (theme::SIDEBAR_MUTED, "Connexion au service audio…")
+                    } else if self.snapshot.routing_supported {
+                        (theme::SERVICE_GREEN, "Service de routage actif")
+                    } else {
+                        (
+                            Color32::from_rgb(0xFB, 0xBF, 0x24),
+                            "Routage par application indisponible",
+                        )
+                    };
+
+                    Frame::NONE
+                        .fill(theme::SIDEBAR_CARD)
+                        .corner_radius(12)
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(10.0, 16.0), Sense::hover());
+                                ui.painter().circle_filled(rect.center(), 4.0, dot_color);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(status)
+                                            .size(12.0)
+                                            .strong()
+                                            .color(Color32::from_rgb(0xEA, 0xEC, 0xF7)),
+                                    );
+                                    match &self.config.active_profile {
+                                        Some(name) => {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(format!("Profil actif : {name}"))
+                                                        .size(11.5)
+                                                        .color(theme::SIDEBAR_ACCENT),
+                                                )
+                                                .truncate(),
+                                            );
+                                        }
+                                        None => {
+                                            ui.label(
+                                                RichText::new("Aucun profil actif")
+                                                    .size(11.5)
+                                                    .color(theme::SIDEBAR_MUTED),
+                                            );
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                });
+            });
+    }
+
+    fn topbar(&mut self, ui: &mut Ui) {
+        let (heading, subtitle) = match self.page {
+            Page::Dashboard => (
+                "Tableau de bord",
+                "Choisissez la sortie et le micro de chaque application.",
+            ),
+            Page::Profiles => (
+                "Profils",
+                "Enregistrez vos combinaisons et basculez d'un clic.",
+            ),
+            Page::Help => (
+                "Aide",
+                "La limite des onglets, l'astuce des deux navigateurs et le fonctionnement.",
+            ),
+        };
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(heading).size(25.0).strong().color(theme::TEXT));
+                ui.label(RichText::new(subtitle).size(13.5).color(theme::TEXT_MUTED));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::button_sized(ui, theme::SECONDARY, "Actualiser", vec2(0.0, 32.0))
+                    .clicked()
+                {
+                    self.refresh();
+                }
+                ui.add_space(6.0);
+                let active = self.config.active_profile.clone();
+                if let Some(name) = active {
+                    if theme::button_sized(ui, theme::SOFT, "Désactiver", vec2(0.0, 32.0))
+                        .on_hover_text(
+                            "Le profil reste enregistré, mais ne s'applique plus aux nouvelles applications.",
+                        )
+                        .clicked()
+                    {
+                        self.deactivate_profile();
+                    }
+                    ui.add_space(2.0);
+                    Frame::NONE
+                        .fill(theme::ACCENT_SOFT)
+                        .corner_radius(99)
+                        .inner_margin(Margin::symmetric(12, 5))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(format!("Profil actif : {name}"))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(theme::ACCENT),
+                            );
+                        });
+                } else {
+                    ui.label(
+                        RichText::new("Aucun profil actif")
+                            .size(12.0)
+                            .color(theme::TEXT_FAINT),
+                    );
+                }
+            });
+        });
+    }
+
+    fn toasts_overlay(&mut self, ctx: &egui::Context) {
+        if self.toasts.is_empty() {
+            return;
+        }
+        let mut dismiss: Option<usize> = None;
+        egui::Area::new(egui::Id::unique("audiosplit-toasts"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-22.0, -18.0))
+            .order(egui::Order::Foreground)
+            .interactable(true)
+            .show(ctx, |ui| {
+                ui.set_max_width(470.0);
+                ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                    for (index, toast) in self.toasts.iter().enumerate().rev() {
+                        let (kind, accent, bg, border) = match toast.level {
+                            NoticeLevel::Success => (
+                                theme::IconKind::Check,
+                                theme::SUCCESS,
+                                theme::SUCCESS_BG,
+                                theme::SUCCESS_BORDER,
+                            ),
+                            NoticeLevel::Error => (
+                                theme::IconKind::Error,
+                                theme::DANGER,
+                                theme::DANGER_BG,
+                                theme::DANGER_BORDER,
+                            ),
+                            NoticeLevel::Info => (
+                                theme::IconKind::Info,
+                                theme::ACCENT,
+                                theme::ACCENT_SOFT,
+                                Color32::from_rgb(0xD2, 0xD5, 0xF4),
+                            ),
+                        };
+                        let mut close_clicked = false;
+                        Frame::NONE
+                            .fill(bg)
+                            .stroke(Stroke::new(1.0, border))
+                            .corner_radius(12)
+                            .inner_margin(Margin::symmetric(12, 10))
+                            .shadow(egui::Shadow {
+                                offset: [0, 3],
+                                blur: 12,
+                                spread: 0,
+                                color: Color32::from_black_alpha(26),
+                            })
+                            .show(ui, |ui| {
+                                ui.set_max_width(446.0);
+                                // Ordre imposé de gauche à droite (icône, texte, fermeture),
+                                // même si la zone ancrée à droite hérite d'un sens inversé.
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    theme::icon_badge(
+                                        ui,
+                                        22.0,
+                                        accent,
+                                        Color32::WHITE,
+                                        kind,
+                                    );
+                                    ui.allocate_ui_with_layout(
+                                        vec2(360.0, 0.0),
+                                        Layout::top_down(Align::Min),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&toast.text)
+                                                        .size(13.0)
+                                                        .color(theme::TEXT),
+                                                )
+                                                .wrap(),
+                                            );
+                                        },
+                                    );
+                                    let close = ui.add(
+                                        egui::Button::new(
+                                            RichText::new("×")
+                                                .size(17.0)
+                                                .color(theme::TEXT_MUTED),
+                                        )
+                                        .frame(false)
+                                        .min_size(vec2(20.0, 20.0)),
+                                    );
+                                    if close.clicked() {
+                                        close_clicked = true;
+                                    }
+                                });
+                            });
+                        if close_clicked {
+                            dismiss = Some(index);
+                        }
+                    }
+                });
+            });
+        if let Some(index) = dismiss {
+            if index < self.toasts.len() {
+                self.toasts.remove(index);
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    /// Appelé même quand la fenêtre est masquée : traite les messages du fil
+    /// audio, les raccourcis et l'expiration des messages affichés.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_worker_messages(ctx);
+
+        // Le bouton Fermer de Windows masque la fenêtre : l'application reste
+        // dans la zone de notification et continue de router le son. Ce
+        // contrôle est fait ici (et non dans `ui`) pour intercepter aussi une
+        // demande de fermeture reçue fenêtre réduite ou masquée : eframe
+        // n'exécute alors que `logic`. Sans icône de notification, on laisse
+        // la fermeture aboutir pour ne pas laisser un processus invisible.
+        if self._tray.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
+        if ctx.input(|i| i.key_pressed(egui::Key::R) && i.modifiers.command) {
+            self.refresh();
+        }
+
+        let now = Instant::now();
+        self.toasts.retain(|toast| now.duration_since(toast.created) < toast.ttl());
+        if !self.toasts.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+
+        self.sidebar(ui);
+
+        let central_frame = Frame::NONE.fill(theme::BG).inner_margin(Margin {
+            left: 28,
+            right: 28,
+            top: 22,
+            bottom: 14,
+        });
+        egui::CentralPanel::default()
+            .frame(central_frame)
+            .show(ui, |ui| {
+                self.topbar(ui);
+                ui.add_space(12.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("audiosplit-page")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_space(2.0);
+                        match self.page {
+                            Page::Dashboard => self.dashboard_page(ui),
+                            Page::Profiles => self.profiles_page(ui),
+                            Page::Help => self.help_page(ui),
+                        }
+                        ui.add_space(14.0);
+                    });
+            });
+
+        self.toasts_overlay(&ctx);
+    }
+}
+
+/// Raccourcit un texte trop long en ajoutant une ellipse (« … »).
+pub(crate) fn shorten(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Convertit les applications d'un profil en routages attendus par le fil audio.
+fn profile_wants(profile: &Profile) -> Vec<RouteWant> {
+    profile
+        .apps
+        .iter()
+        .map(|app| RouteWant {
+            key: app.exe.clone(),
+            output: app.output.clone(),
+            input: app.input.clone(),
+        })
+        .collect()
+}

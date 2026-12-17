@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "AudioSplit — Son de l'onglet",
+  "version": "0.1.0",
+  "description": "Envoie le son d'un onglet Chromium vers l'appareil de sortie choisi. Complément optionnel d'AudioSplit.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabCapture", "offscreen", "storage", "activeTab"],
+  "action": {
+    "default_title": "AudioSplit — Envoyer le son de cet onglet",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icon.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}

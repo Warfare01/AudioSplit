@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AudioSplit — Son de l'onglet</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icon.png" alt="" width="36" height="36" />
+        <div>
+          <h1>AudioSplit</h1>
+          <p>Envoyer le son de cet onglet vers une sortie</p>
+        </div>
+      </header>
+
+      <p id="status" class="status">Lecture de l'état…</p>
+
+      <label for="device">Sortie audio</label>
+      <select id="device" disabled>
+        <option value="">Chargement des appareils…</option>
+      </select>
+      <button id="unlock" class="link" hidden>
+        Afficher les noms des appareils
+      </button>
+
+      <button id="toggle" class="primary" disabled>
+        Envoyer cet onglet vers cette sortie
+      </button>
+
+      <p id="message" class="message" hidden></p>
+
+      <p class="note">
+        Le son de l'onglet sort uniquement par la sortie choisie. Les autres
+        onglets du navigateur restent sur la sortie d'AudioSplit (tableau de
+        bord). Les pages internes du navigateur (chrome://, Web Store) ne
+        peuvent pas être capturées.
+      </p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

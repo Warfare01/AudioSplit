@@ -1,0 +1,715 @@
+//! Fil de travail audio : énumération WASAPI, routage par application, profils.
+//!
+//! Ce fil possède tous les objets COM. Il tourne en boucle : il attend une
+//! commande de l'interface ou le prochain rafraîchissement, applique la
+//! commande, relit l'état de Windows, puis envoie une [`Snapshot`].
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use windows::core::{GUID, Interface};
+use windows::Win32::Media::Audio::{
+    AudioSessionState, AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, eConsole,
+};
+use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, STGM_READ, CoInitializeEx};
+use windows::Win32::System::Variant::{VT_BSTR, VT_LPWSTR};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+
+use super::policy_config::{DefaultDeviceSetter, PolicyConfig, WIN11_BUILD};
+use super::win;
+use super::{
+    APP_ICON_SIZE, AppAudio, AppInfo, Command, DeviceInfo, Devices, Flow, Notice, POLL_INTERVAL,
+    RouteWant, Snapshot, WorkerMessage,
+};
+
+/// `CLSID_MMDeviceEnumerator` (classe `MMDeviceEnumerator`).
+const CLSID_MMDEVICE_ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
+
+/// Période minimale entre deux tentatives d'application d'un profil qui a
+/// échoué (par exemple appareil débranché).
+const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(6);
+
+struct FoundDevice {
+    device: IMMDevice,
+    info: DeviceInfo,
+}
+
+struct AppAccum {
+    info: Arc<AppInfo>,
+    output_pids: BTreeSet<u32>,
+    input_pids: BTreeSet<u32>,
+}
+
+struct FailureState {
+    at: Instant,
+    message: String,
+}
+
+/// Moteur audio : possède les objets COM et la dernière photo de l'état.
+struct Engine {
+    enumerator: IMMDeviceEnumerator,
+    policy: Option<PolicyConfig>,
+    setter: Option<DefaultDeviceSetter>,
+    routing_supported: bool,
+    routing_error: Option<String>,
+    app_cache: HashMap<String, Arc<AppInfo>>,
+    state: Snapshot,
+}
+
+impl Engine {
+    fn new() -> Result<Self, String> {
+        let build = win::windows_build();
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&CLSID_MMDEVICE_ENUMERATOR, None, CLSCTX_ALL) }.map_err(
+                |e| {
+                    format!(
+                        "Impossible de joindre le service audio de Windows (code 0x{:08X}).",
+                        e.code().0 as u32
+                    )
+                },
+            )?;
+
+        let routing_supported = build >= WIN11_BUILD;
+        let mut routing_error = None;
+        let policy = if routing_supported {
+            match PolicyConfig::new(build) {
+                Ok(p) => Some(p),
+                Err(hr) => {
+                    routing_error = Some(format!(
+                        "Le routage par application de Windows 11 n'a pas pu être ouvert (code 0x{:08X}). Seuls les appareils par défaut sont disponibles.",
+                        hr.0 as u32
+                    ));
+                    None
+                }
+            }
+        } else {
+            routing_error = Some(
+                "Le routage par application demande Windows 11. Mettez Windows à jour pour choisir une sortie et un micro par application."
+                    .to_string(),
+            );
+            None
+        };
+
+        let setter = DefaultDeviceSetter::new().ok();
+
+        Ok(Self {
+            enumerator,
+            policy,
+            setter,
+            routing_supported: routing_supported && routing_error.is_none(),
+            routing_error,
+            app_cache: HashMap::new(),
+            state: Snapshot::default(),
+        })
+    }
+
+    fn find_app(&self, key: &str) -> Option<AppAudio> {
+        self.state
+            .apps
+            .iter()
+            .find(|a| a.info.key.eq_ignore_ascii_case(key))
+            .cloned()
+    }
+
+    /// Relit les appareils, les sessions actives et les routages mémorisés.
+    fn refresh_state(&mut self) {
+        let outputs = enumerate_devices(&self.enumerator, Flow::Output);
+        let inputs = enumerate_devices(&self.enumerator, Flow::Input);
+        let devices = Devices {
+            outputs: outputs.iter().map(|d| d.info.clone()).collect(),
+            inputs: inputs.iter().map(|d| d.info.clone()).collect(),
+            default_output: default_endpoint_id(&self.enumerator, Flow::Output),
+            default_input: default_endpoint_id(&self.enumerator, Flow::Input),
+        };
+        let apps = self.collect_apps(&outputs, &inputs);
+        self.state = Snapshot {
+            devices,
+            apps,
+            routing_supported: self.routing_supported,
+            routing_error: self.routing_error.clone(),
+            updated_at: Some(Instant::now()),
+        };
+    }
+
+    fn info_for_pid(&mut self, pid: u32) -> Option<Arc<AppInfo>> {
+        let path = win::process_image_path(pid)?;
+        let exe = std::path::Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("processus.exe")
+            .to_string();
+        let key = exe.to_lowercase();
+        if let Some(info) = self.app_cache.get(&key) {
+            return Some(info.clone());
+        }
+
+        let stem = std::path::Path::new(&exe)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&exe);
+        let name = win::file_description(&path).unwrap_or_else(|| capitalize(stem));
+        let icon = win::extract_icon_rgba(&path, APP_ICON_SIZE).map(Arc::new);
+        let info = Arc::new(AppInfo {
+            key: key.clone(),
+            exe,
+            name,
+            icon,
+        });
+        self.app_cache.insert(key, info.clone());
+        Some(info)
+    }
+
+    fn collect_apps(&mut self, outputs: &[FoundDevice], inputs: &[FoundDevice]) -> Vec<AppAudio> {
+        let mut acc: BTreeMap<String, AppAccum> = BTreeMap::new();
+        let own_pid = std::process::id();
+
+        for (flow, devices) in [(Flow::Output, outputs), (Flow::Input, inputs)] {
+            for found in devices {
+                let Ok(manager) = (unsafe {
+                    found
+                        .device
+                        .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                }) else {
+                    continue;
+                };
+                let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
+                    continue;
+                };
+                let count = unsafe { sessions.GetCount().unwrap_or(0) };
+                for index in 0..count {
+                    let Ok(control) = (unsafe { sessions.GetSession(index) }) else {
+                        continue;
+                    };
+                    let Ok(control2) = control.cast::<IAudioSessionControl2>() else {
+                        continue;
+                    };
+                    // Les sons système ne sont pas une application : on les ignore.
+                    // S_OK (0) signifie « session de sons système » ; S_FALSE (1) non.
+                    if unsafe { control2.IsSystemSoundsSession() }.0 == 0 {
+                        continue;
+                    }
+                    let state = unsafe { control.GetState() }.unwrap_or(AudioSessionState(0));
+                    if state != AudioSessionStateActive {
+                        continue;
+                    }
+                    let pid = unsafe { control2.GetProcessId() }.unwrap_or(0);
+                    if pid == 0 || pid == 4 || pid == own_pid {
+                        continue;
+                    }
+                    let Some(info) = self.info_for_pid(pid) else {
+                        continue;
+                    };
+                    let entry = acc.entry(info.key.clone()).or_insert_with(|| AppAccum {
+                        info,
+                        output_pids: BTreeSet::new(),
+                        input_pids: BTreeSet::new(),
+                    });
+                    match flow {
+                        Flow::Output => {
+                            entry.output_pids.insert(pid);
+                        }
+                        Flow::Input => {
+                            entry.input_pids.insert(pid);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut apps: Vec<AppAudio> = acc
+            .into_values()
+            .map(|a| {
+                let output_pids: Vec<u32> = a.output_pids.into_iter().collect();
+                let input_pids: Vec<u32> = a.input_pids.into_iter().collect();
+                let sample_pid = output_pids
+                    .first()
+                    .or_else(|| input_pids.first())
+                    .copied();
+                let policy = self.policy.as_ref();
+                let output_route = sample_pid
+                    .and_then(|pid| policy.and_then(|p| p.get_endpoint(pid, Flow::Output)));
+                let input_route = sample_pid
+                    .and_then(|pid| policy.and_then(|p| p.get_endpoint(pid, Flow::Input)));
+                AppAudio {
+                    info: a.info,
+                    output_pids,
+                    input_pids,
+                    output_route,
+                    input_route,
+                }
+            })
+            .collect();
+        apps.sort_by(|a, b| {
+            a.info
+                .name
+                .to_lowercase()
+                .cmp(&b.info.name.to_lowercase())
+                .then_with(|| a.info.key.cmp(&b.info.key))
+        });
+        apps
+    }
+
+    /// Applique un appareil (ou le retour au défaut) aux processus donnés.
+    fn apply_route(
+        &self,
+        pids: &[u32],
+        flow: Flow,
+        device_id: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(policy) = self.policy.as_ref() else {
+            return Err(self.routing_error.clone().unwrap_or_else(|| {
+                "Le routage par application n'est pas disponible sur cette version de Windows."
+                    .to_string()
+            }));
+        };
+        if pids.is_empty() {
+            return Err(
+                "Application introuvable : elle n'est peut-être plus ouverte. Actualisez la liste, puis réessayez."
+                    .to_string(),
+            );
+        }
+        if let Some(id) = device_id {
+            if self.state.devices.find(flow, id).is_none() {
+                return Err(
+                    "Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis choisissez un autre appareil."
+                        .to_string(),
+                );
+            }
+        }
+        for &pid in pids {
+            if let Err(hr) = policy.set_endpoint(pid, flow, device_id) {
+                return Err(route_error_text(hr, flow, device_id.is_some()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Texte lisible d'un appareil cible pour un message de confirmation.
+    fn route_label(&self, flow: Flow, device: Option<&str>) -> String {
+        match device {
+            None => "par défaut (Windows)".to_string(),
+            Some(id) => self
+                .state
+                .devices
+                .find(flow, id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| "appareil introuvable".to_string()),
+        }
+    }
+}
+
+/// Applique un routage de profil à une application. Renvoie la description des
+/// changements effectués (`None` si l'application était déjà bien réglée).
+fn apply_want(engine: &Engine, app: &AppAudio, want: &RouteWant) -> Result<Option<String>, String> {
+    let mut changed: Vec<String> = Vec::new();
+    if app.route(Flow::Output) != want.output.as_deref() {
+        engine.apply_route(
+            &app.pids_for(Flow::Output),
+            Flow::Output,
+            want.output.as_deref(),
+        )?;
+        changed.push(format!(
+            "sortie → {}",
+            engine.route_label(Flow::Output, want.output.as_deref())
+        ));
+    }
+    if app.route(Flow::Input) != want.input.as_deref() {
+        engine.apply_route(
+            &app.pids_for(Flow::Input),
+            Flow::Input,
+            want.input.as_deref(),
+        )?;
+        changed.push(format!(
+            "entrée → {}",
+            engine.route_label(Flow::Input, want.input.as_deref())
+        ));
+    }
+    if changed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(changed.join(", ")))
+    }
+}
+
+/// Boucle principale du fil audio.
+pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
+    // COM en mode multithread : les objets restent sur ce fil.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    let mut engine = match Engine::new() {
+        Ok(engine) => engine,
+        Err(message) => {
+            emit(WorkerMessage::Notice(Notice::error(message)));
+            return;
+        }
+    };
+    engine.refresh_state();
+    emit(WorkerMessage::Snapshot(engine.state.clone()));
+
+    let mut wants: Option<Vec<RouteWant>> = None;
+    let mut profile_name: Option<String> = None;
+    let mut applied: HashSet<String> = HashSet::new();
+    let mut failures: HashMap<String, FailureState> = HashMap::new();
+    let mut next_poll = Instant::now() + POLL_INTERVAL;
+
+    loop {
+        let timeout = next_poll.saturating_duration_since(Instant::now());
+        let mut commands: Vec<Command> = Vec::new();
+        match cmd_rx.recv_timeout(timeout) {
+            Ok(command) => commands.push(command),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        while let Ok(command) = cmd_rx.try_recv() {
+            commands.push(command);
+        }
+
+        let mut dirty = false;
+
+        for command in commands {
+            match command {
+                Command::Refresh => {
+                    dirty = true;
+                }
+                Command::SetDefaultDevice { flow, device_id } => {
+                    let Some(device) = engine.state.devices.find(flow, &device_id).cloned() else {
+                        emit(WorkerMessage::Notice(Notice::error(
+                            "Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez.",
+                        )));
+                        dirty = true;
+                        continue;
+                    };
+                    match &engine.setter {
+                        None => emit(WorkerMessage::Notice(Notice::error(
+                            "Le changement d'appareil par défaut n'est pas disponible sur ce système.",
+                        ))),
+                        Some(setter) => match setter.set_default_endpoint(&device.id) {
+                            Ok(()) => {
+                                let label = match flow {
+                                    Flow::Output => "Sortie",
+                                    Flow::Input => "Entrée",
+                                };
+                                emit(WorkerMessage::Notice(Notice::success(format!(
+                                    "{label} par défaut de Windows : « {} ».",
+                                    device.name
+                                ))));
+                            }
+                            Err(hr) => emit(WorkerMessage::Notice(Notice::error(format!(
+                                "Windows n'a pas pu changer l'appareil par défaut (code 0x{:08X}).",
+                                hr.0 as u32
+                            )))),
+                        },
+                    }
+                    dirty = true;
+                }
+                Command::SetAppRoute { key, flow, device } => {
+                    let Some(app) = engine.find_app(&key) else {
+                        emit(WorkerMessage::Notice(Notice::error(
+                            "Application introuvable : elle a peut-être été fermée. La liste va s'actualiser.",
+                        )));
+                        dirty = true;
+                        continue;
+                    };
+                    let device_name = device
+                        .as_deref()
+                        .and_then(|id| engine.state.devices.find(flow, id))
+                        .map(|d| d.name.clone());
+                    match engine.apply_route(&app.pids_for(flow), flow, device.as_deref()) {
+                        Ok(()) => {
+                            let name = &app.info.name;
+                            let text = match (flow, device_name.as_deref()) {
+                                (Flow::Output, Some(dev)) => format!(
+                                    "{name} : sortie réglée sur « {dev} ». Si le son ne bascule pas tout de suite, mettez la lecture en pause puis relancez-la."
+                                ),
+                                (Flow::Output, None) => format!(
+                                    "{name} suit de nouveau la sortie par défaut de Windows."
+                                ),
+                                (Flow::Input, Some(dev)) => {
+                                    format!("{name} : micro réglé sur « {dev} ».")
+                                }
+                                (Flow::Input, None) => {
+                                    format!("{name} suit de nouveau le micro par défaut de Windows.")
+                                }
+                            };
+                            emit(WorkerMessage::Notice(Notice::success(text)));
+                        }
+                        Err(error) => emit(WorkerMessage::Notice(Notice::error(format!(
+                            "{} : {error}",
+                            app.info.name
+                        )))),
+                    }
+                    dirty = true;
+                }
+                Command::SetProfileWants { profile, wants: new_wants } => {
+                    applied.clear();
+                    failures.clear();
+                    profile_name = profile;
+                    wants = new_wants;
+                    if let Some(list) = wants.as_ref() {
+                        let mut configured = 0usize;
+                        let mut pending = 0usize;
+                        let mut errors = 0usize;
+                        let display_name = profile_name.clone().unwrap_or_default();
+                        for want in list {
+                            let Some(app) = engine.find_app(&want.key) else {
+                                pending += 1;
+                                continue;
+                            };
+                            match apply_want(&engine, &app, want) {
+                                Ok(_) => {
+                                    applied.insert(want.key.clone());
+                                    configured += 1;
+                                }
+                                Err(message) => {
+                                    errors += 1;
+                                    let full = format!(
+                                        "Profil « {display_name} » — {} : {message}",
+                                        app.info.name
+                                    );
+                                    failures.insert(
+                                        want.key.clone(),
+                                        FailureState {
+                                            at: Instant::now(),
+                                            message: full.clone(),
+                                        },
+                                    );
+                                    emit(WorkerMessage::Notice(Notice::error(full)));
+                                }
+                            }
+                        }
+                        if errors == 0 {
+                            let mut text = format!(
+                                "Profil « {display_name} » appliqué : {configured} application(s) configurée(s)"
+                            );
+                            if pending > 0 {
+                                text.push_str(&format!(
+                                    ", {pending} en attente de démarrage"
+                                ));
+                            }
+                            text.push('.');
+                            emit(WorkerMessage::Notice(Notice::success(text)));
+                        } else {
+                            emit(WorkerMessage::Notice(Notice::error(format!(
+                                "Profil « {display_name} » appliqué partiellement : {errors} réglage(s) ont échoué."
+                            ))));
+                        }
+                    }
+                    dirty = true;
+                }
+            }
+        }
+
+        if Instant::now() < next_poll && !dirty {
+            continue;
+        }
+
+        engine.refresh_state();
+
+        // Profil actif : router les applications qui viennent d'apparaître ou
+        // réessayer celles qui avaient échoué.
+        if let (Some(list), Some(display_name)) = (wants.as_ref(), profile_name.as_ref()) {
+            let mut changed_any = false;
+            for want in list {
+                if applied.contains(&want.key) {
+                    continue;
+                }
+                let Some(app) = engine.find_app(&want.key) else {
+                    continue;
+                };
+                if let Some(failure) = failures.get(&want.key) {
+                    if failure.at.elapsed() < RETRY_AFTER_FAILURE {
+                        continue;
+                    }
+                }
+                match apply_want(&engine, &app, want) {
+                    Ok(change) => {
+                        applied.insert(want.key.clone());
+                        failures.remove(&want.key);
+                        if let Some(change) = change {
+                            changed_any = true;
+                            emit(WorkerMessage::Notice(Notice::info(format!(
+                                "Profil « {display_name} » : {} — {change}.",
+                                app.info.name
+                            ))));
+                        }
+                    }
+                    Err(message) => {
+                        let full = format!(
+                            "Profil « {display_name} » — {} : {message}",
+                            app.info.name
+                        );
+                        let is_new = failures
+                            .get(&want.key)
+                            .map(|f| f.message != full)
+                            .unwrap_or(true);
+                        failures.insert(
+                            want.key.clone(),
+                            FailureState {
+                                at: Instant::now(),
+                                message: full.clone(),
+                            },
+                        );
+                        if is_new {
+                            emit(WorkerMessage::Notice(Notice::error(full)));
+                        }
+                    }
+                }
+            }
+            if changed_any {
+                engine.refresh_state();
+            }
+        }
+
+        emit(WorkerMessage::Snapshot(engine.state.clone()));
+        next_poll = Instant::now() + POLL_INTERVAL;
+    }
+}
+
+fn enumerate_devices(enumerator: &IMMDeviceEnumerator, flow: Flow) -> Vec<FoundDevice> {
+    let mut devices = Vec::new();
+    let Ok(collection) =
+        (unsafe { enumerator.EnumAudioEndpoints(flow.data_flow(), DEVICE_STATE_ACTIVE) })
+    else {
+        return devices;
+    };
+    let count = unsafe { collection.GetCount().unwrap_or(0) };
+    for index in 0..count {
+        let Ok(device) = (unsafe { collection.Item(index) }) else {
+            continue;
+        };
+        let Some(info) = device_info(&device) else {
+            continue;
+        };
+        devices.push(FoundDevice { device, info });
+    }
+    devices
+}
+
+fn default_endpoint_id(enumerator: &IMMDeviceEnumerator, flow: Flow) -> Option<String> {
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(flow.data_flow(), eConsole) }.ok()?;
+    device_id(&device)
+}
+
+fn device_id(device: &IMMDevice) -> Option<String> {
+    let raw = unsafe { device.GetId().ok()? };
+    let id = unsafe { win::take_pwstr(raw) };
+    if id.is_empty() { None } else { Some(id) }
+}
+
+fn device_info(device: &IMMDevice) -> Option<DeviceInfo> {
+    let id = device_id(device)?;
+    let name = friendly_name(device).unwrap_or_else(|| "Périphérique audio".to_string());
+    Some(DeviceInfo { id, name })
+}
+
+fn friendly_name(device: &IMMDevice) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = device.OpenPropertyStore(STGM_READ).ok()?;
+        let mut value = store.GetValue(&win::PKEY_DEVICE_FRIENDLY_NAME).ok()?;
+        let text = propvariant_string(&value);
+        let _ = PropVariantClear(&mut value);
+        text
+    }
+}
+
+/// Extrait une chaîne d'un `PROPVARIANT` (`VT_LPWSTR` ou `VT_BSTR`).
+///
+/// # Safety
+/// `value` doit être un `PROPVARIANT` initialisé et vivant.
+unsafe fn propvariant_string(value: &PROPVARIANT) -> Option<String> {
+    let inner = unsafe { &value.Anonymous.Anonymous };
+    let text = if inner.vt == VT_LPWSTR {
+        let ptr = unsafe { inner.Anonymous.pwszVal };
+        if ptr.is_null() {
+            None
+        } else {
+            unsafe { ptr.to_string().ok() }
+        }
+    } else if inner.vt == VT_BSTR {
+        let bstr = unsafe { &*inner.Anonymous.bstrVal };
+        Some(bstr.display().to_string())
+    } else {
+        None
+    };
+    text.map(|t| t.trim_matches('\0').trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// Message d'erreur lisible pour un `HRESULT` renvoyé par Windows lors d'un
+/// changement de routage.
+fn route_error_text(hr: windows::core::HRESULT, flow: Flow, has_device: bool) -> String {
+    let code = hr.0 as u32;
+    match code {
+        0x8007_0005 => "Windows a refusé l'accès à cette application. Elle est peut-être protégée ou lancée par un autre utilisateur.".to_string(),
+        0x8007_0002 | 0x8007_0490 => format!(
+            "{} introuvable : {} a peut-être été fermé ou débranché. Actualisez la liste, puis réessayez.",
+            if has_device { "Appareil" } else { "Application" },
+            if has_device {
+                match flow {
+                    Flow::Output => "l'appareil de sortie",
+                    Flow::Input => "le micro",
+                }
+            } else {
+                "l'application"
+            }
+        ),
+        _ => format!("Windows n'a pas pu appliquer ce réglage (code 0x{code:08X})."),
+    }
+}
+
+/// Met une majuscule à la première lettre d'un nom de fichier sans description
+/// (« vlc » → « Vlc »).
+fn capitalize(stem: &str) -> String {
+    let mut chars = stem.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => stem.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capitalize_handles_empty_and_lowercase() {
+        assert_eq!(capitalize("chrome"), "Chrome");
+        assert_eq!(capitalize(""), "");
+        assert_eq!(capitalize("VLC"), "VLC");
+    }
+
+    #[test]
+    fn route_error_text_is_french_and_mentions_device() {
+        let hr = windows::core::HRESULT(0x8007_0490u32 as i32);
+        let text = route_error_text(hr, Flow::Input, true);
+        assert!(text.contains("Appareil introuvable"));
+        assert!(text.contains("micro"));
+        let text = route_error_text(hr, Flow::Output, false);
+        assert!(text.contains("Application introuvable"));
+    }
+
+    #[test]
+    fn pids_for_falls_back_to_other_flow() {
+        let info = Arc::new(AppInfo {
+            key: "x.exe".into(),
+            exe: "x.exe".into(),
+            name: "X".into(),
+            icon: None,
+        });
+        let app = AppAudio {
+            info,
+            output_pids: vec![10],
+            input_pids: vec![],
+            output_route: None,
+            input_route: None,
+        };
+        assert_eq!(app.pids_for(Flow::Output), vec![10]);
+        assert_eq!(app.pids_for(Flow::Input), vec![10]);
+    }
+}
