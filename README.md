@@ -92,9 +92,11 @@ administrateur**, et laisse choisir le dossier d'installation :
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
-   choisir n'importe quel autre dossier ou disque (par exemple
-   `D:\Programmes\AudioSplit`). Le dossier choisi est proposé à nouveau lors
-   d'une réinstallation ou mise à jour.
+   choisir un autre dossier ou un autre disque accessible en écriture (par
+   exemple `D:\Programmes\AudioSplit`). Le dossier choisi est proposé à nouveau
+   lors d'une réinstallation ou mise à jour. Si le dossier n'est pas accessible
+   en écriture (par exemple `C:\Program Files` sans droits administrateur),
+   l'installateur l'indique et reste sur la page pour en choisir un autre.
 4. Cochez ou décochez **« Raccourci sur le Bureau »**, puis cliquez sur
    **Installer**.
 5. À la fin, cochez « Lancer AudioSplit maintenant » si vous le souhaitez.
@@ -125,7 +127,9 @@ Installation silencieuse dans un dossier choisi (scripts) :
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
-contient des espaces.)
+contient des espaces.) Si le dossier n'est pas accessible en écriture,
+l'installation silencieuse s'arrête avant toute écriture avec le **code de
+sortie 2** et ne crée ni raccourci ni entrée dans le registre.
 
 Mettre à jour : relancez simplement le nouvel installateur ; il remplace les
 fichiers dans le dossier existant et conserve les profils. Les réglages
@@ -176,7 +180,8 @@ makensis installer\audiosplit.nsi
 
 Le script de l'installateur est `installer\audiosplit.nsi`. Le numéro de
 version est dans `!define APP_VERSION` : gardez-le aligné avec `Cargo.toml` et
-`build.rs`.
+`build.rs` (`build.ps1` refuse de compiler si `Cargo.toml` et le script NSIS ne
+portent pas la même version).
 
 ---
 

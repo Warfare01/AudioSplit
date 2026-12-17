@@ -59,8 +59,10 @@ VIAddVersionKey "OriginalFilename" "AudioSplit-${APP_VERSION}-setup.exe"
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 
 ; Page « Dossier de destination » : l'utilisateur choisit le dossier avec
-; Parcourir… (autre dossier, autre disque).
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Choisissez le dossier dans lequel AudioSplit sera installé. Cliquez sur Parcourir… pour choisir un autre dossier ou un autre disque."
+; Parcourir… (autre dossier, autre disque). ValidateDir vérifie que le dossier
+; est accessible en écriture avant de quitter la page.
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Choisissez le dossier dans lequel AudioSplit sera installé. Cliquez sur Parcourir… pour choisir un autre dossier ou un autre disque accessible en écriture."
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateDir
 !insertmacro MUI_PAGE_DIRECTORY
 
 !insertmacro MUI_PAGE_INSTFILES
@@ -82,6 +84,24 @@ VIAddVersionKey "OriginalFilename" "AudioSplit-${APP_VERSION}-setup.exe"
 ; Initialisation
 ; ---------------------------------------------------------------------------
 
+Function ValidateDir
+  ; Test d'écriture réel dans le dossier choisi. Appelé quand l'utilisateur
+  ; clique sur Suivant ou Installer : en cas d'échec (dossier protégé comme
+  ; C:\Program Files sans droits administrateur), on reste sur la page pour
+  ; lui laisser choisir un autre dossier.
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  ClearErrors
+  FileOpen $0 "$INSTDIR\.audiosplit-test.tmp" w
+  IfErrors no_write
+  FileClose $0
+  Delete "$INSTDIR\.audiosplit-test.tmp"
+  Return
+no_write:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Impossible d'écrire dans ce dossier :$\r$\n$INSTDIR$\r$\n$\r$\nVérifiez qu'il est accessible en écriture, ou choisissez un autre dossier (par exemple dans votre dossier personnel ou sur un autre disque)."
+  Abort
+FunctionEnd
+
 Function .onInit
   ; Registre 64 bits : l'entrée de désinstallation est ainsi visible par
   ; Paramètres > Applications et par les outils 64 bits.
@@ -101,6 +121,27 @@ FunctionEnd
 
 Section "AudioSplit (obligatoire)" SecMain
   SectionIn RO
+
+  ; Dernier contrôle avant toute écriture (registre, raccourcis) : en mode
+  ; silencieux la page du dossier n'est pas affichée, donc ValidateDir n'est
+  ; pas appelé. Si le dossier n'est pas accessible en écriture, on quitte avec
+  ; le code d'erreur 2 sans rien créer.
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  ClearErrors
+  FileOpen $0 "$INSTDIR\.audiosplit-test.tmp" w
+  IfErrors write_failed
+  FileClose $0
+  Delete "$INSTDIR\.audiosplit-test.tmp"
+  Goto write_ok
+write_failed:
+  ${If} ${Silent}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  MessageBox MB_OK|MB_ICONSTOP "Impossible d'écrire dans le dossier :$\r$\n$INSTDIR$\r$\n$\r$\nChoisissez un autre dossier (par exemple dans votre dossier personnel ou sur un autre disque). Aucun fichier n'a été installé."
+  Abort
+write_ok:
 
   ; Si AudioSplit tourne déjà, l'arrêter pour pouvoir remplacer l'exécutable.
   nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM ${APP_EXE} /F'
