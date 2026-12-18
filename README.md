@@ -158,7 +158,9 @@ cargo run --example make_icon # régénère assets/icon.ico et assets/icon.png
 ```
 
 L'icône est dessinée par code (`src/icon.rs`) : `assets/icon.ico` est déjà
-fourni, `make_icon` ne sert que pour la modifier.
+fourni, `make_icon` ne sert que pour la modifier. Le même dessin sert pour
+l'exécutable, les raccourcis, la barre des tâches, la zone de notification et
+l'installateur.
 
 ### Construire l'installateur
 
@@ -489,7 +491,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 ├── dist/
 │   └── AudioSplit-1.0.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
-│   ├── icon.ico               # icône de l'exécutable (16, 32, 48, 256 px)
+│   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
 ├── examples/
 │   └── make_icon.rs           # génère assets/icon.ico et icon.png
