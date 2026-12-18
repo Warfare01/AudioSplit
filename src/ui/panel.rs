@@ -1,0 +1,790 @@
+//! Panneau rapide : fenêtre sans bordure, toujours au premier plan, collée au
+//! bord droit de l'écran principal. Elle s'ouvre et se ferme avec le raccourci
+//! clavier global (Ctrl + Num 9 + Num 8 par défaut) ou avec le bouton
+//! « Panneau rapide » de la fenêtre principale. On y règle le volume des
+//! sorties, les appareils par défaut, le routage des applications, les profils
+//! et le raccourci lui-même.
+
+use eframe::egui;
+use egui::{
+    Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, RichText, Sense, Stroke, Ui,
+    pos2, vec2,
+};
+
+use super::dashboard::{self, VolumeRow};
+use super::theme;
+use super::{APP_NAME, APP_VERSION, App, shorten};
+use crate::audio::Flow;
+use crate::hotkey::Shortcut;
+
+/// Largeur du panneau, en points egui (430 px à l'échelle 100 %).
+pub(crate) const PANEL_WIDTH: f32 = 430.0;
+
+const HEADER_HEIGHT: f32 = 56.0;
+
+/// Rectangle de travail de l'écran principal (pixels physiques) et facteur
+/// d'échelle de cet écran.
+fn primary_work_area() -> Option<(f32, f32, f32, f32, f32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+
+    // SAFETY : appels Win32 en lecture seule ; les structures sont initialisées.
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        if monitor.0.is_null() {
+            return None;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let mut scale = 1.0f32;
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
+            && dpi_x > 0
+        {
+            scale = dpi_x as f32 / 96.0;
+        }
+        let work = info.rcWork;
+        Some((
+            work.left as f32,
+            work.top as f32,
+            work.right as f32,
+            work.bottom as f32,
+            scale,
+        ))
+    }
+}
+
+/// Position et taille du panneau (en points egui) : bord droit et hauteur
+/// complète de la zone de travail de l'écran principal (barre des tâches
+/// exclue).
+fn panel_geometry(ctx: &egui::Context) -> ([f32; 2], [f32; 2]) {
+    match primary_work_area() {
+        Some((left, top, right, bottom, scale)) => {
+            let width = PANEL_WIDTH;
+            let height = ((bottom - top) / scale).floor().max(240.0);
+            // Bord droit aligné sur la zone de travail, sans dépassement d'un
+            // pixel à cause des arrondis d'échelle (125 %, 150 %…).
+            let x = ((right - width * scale).floor() / scale).max(left / scale);
+            let y = top / scale;
+            ([x, y], [width, height])
+        }
+        None => (
+            [0.0, 0.0],
+            [PANEL_WIDTH, ctx.content_rect().height().max(480.0)],
+        ),
+    }
+}
+
+impl App {
+    /// Affiche le panneau rapide dans sa propre fenêtre native (viewport egui
+    /// immédiat), rendue pendant la passe de la fenêtre principale. Appelé à
+    /// chaque image tant que `panel_visible` est vrai ; quand il n'est plus
+    /// appelé, egui ferme la fenêtre du panneau.
+    pub(crate) fn quick_panel_viewport(&mut self, ctx: &egui::Context) {
+        let (position, size) = panel_geometry(ctx);
+        let builder = egui::ViewportBuilder::default()
+            .with_title("AudioSplit — Panneau rapide")
+            .with_app_id("AudioSplitPanneau")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_taskbar(false)
+            .with_always_on_top()
+            .with_position(position)
+            .with_inner_size(size)
+            .with_min_inner_size(size)
+            .with_max_inner_size(size);
+        let id = egui::ViewportId::from_hash_of("audiosplit-quick-panel");
+        ctx.show_viewport_immediate(id, builder, |ui, _class| {
+            self.quick_panel_ui(ui);
+        });
+    }
+
+    fn quick_panel_ui(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if ctx.input(|input| input.viewport().close_requested()) {
+            // Fermeture demandée par Windows (Alt+F4) : on retire le panneau
+            // et on annule la requête pour que la passe se termine proprement.
+            self.hide_quick_panel(&ctx);
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+
+        let mut close_clicked = false;
+        let mut open_main = false;
+
+        // --- En-tête sombre (marque, titre, fermeture)
+        let header_frame = Frame::NONE
+            .fill(theme::SIDEBAR_BG)
+            .inner_margin(Margin {
+                left: 14,
+                right: 10,
+                top: 0,
+                bottom: 0,
+            });
+        let brand = self.brand_texture.clone();
+        egui::Panel::top("audiosplit-panel-header")
+            .exact_size(HEADER_HEIGHT)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(header_frame)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    if let Some(texture) = &brand {
+                        ui.add(egui::Image::new((texture.id(), vec2(30.0, 30.0))));
+                    }
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new(APP_NAME)
+                                .size(16.0)
+                                .strong()
+                                .color(Color32::WHITE),
+                        );
+                        ui.label(
+                            RichText::new("Panneau rapide")
+                                .size(11.0)
+                                .color(theme::SIDEBAR_MUTED),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if panel_close_button(ui) {
+                            close_clicked = true;
+                        }
+                    });
+                });
+            });
+
+        // --- Pied fixe (ouverture de la fenêtre principale, version)
+        let footer_frame = Frame::NONE
+            .fill(theme::CARD)
+            .stroke(Stroke::new(1.0, theme::BORDER))
+            .inner_margin(Margin::symmetric(14, 9));
+        egui::Panel::bottom("audiosplit-panel-footer")
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(footer_frame)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if theme::button_sized(ui, theme::SOFT, "Ouvrir AudioSplit", vec2(0.0, 32.0))
+                        .on_hover_text("Afficher la fenêtre principale d'AudioSplit.")
+                        .clicked()
+                    {
+                        open_main = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{APP_NAME} {APP_VERSION}"))
+                                .size(11.0)
+                                .color(theme::TEXT_FAINT),
+                        );
+                    });
+                });
+            });
+
+        // --- Contenu défilant
+        let central_frame = Frame::NONE.fill(theme::BG);
+        egui::CentralPanel::default()
+            .frame(central_frame)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("audiosplit-quick-panel-scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        Frame::NONE
+                            .inner_margin(Margin {
+                                left: 14,
+                                right: 14,
+                                top: 12,
+                                bottom: 14,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                self.panel_content(ui);
+                            });
+                    });
+            });
+
+        if close_clicked {
+            self.hide_quick_panel(&ctx);
+        }
+        if open_main {
+            crate::tray::show_window(&ctx);
+            self.hide_quick_panel(&ctx);
+        }
+
+        self.toasts_overlay(&ctx);
+    }
+
+    fn panel_content(&mut self, ui: &mut Ui) {
+        let mut volume_change: Option<(String, u8)> = None;
+        let mut mute_toggle: Option<(String, bool)> = None;
+
+        self.panel_volumes_card(ui, &mut volume_change, &mut mute_toggle);
+        if let Some((id, percent)) = volume_change {
+            self.on_device_volume_change(&id, percent);
+        }
+        if let Some((id, muted)) = mute_toggle {
+            self.on_device_mute_toggle(&id, muted);
+        }
+
+        ui.add_space(12.0);
+        self.panel_shortcut_card(ui);
+
+        ui.add_space(12.0);
+        self.panel_default_devices_card(ui);
+
+        ui.add_space(14.0);
+        self.panel_apps_section(ui);
+
+        ui.add_space(14.0);
+        self.panel_profiles_card(ui);
+    }
+
+    // -----------------------------------------------------------------------
+    // Volume des sorties
+    // -----------------------------------------------------------------------
+
+    fn panel_volumes_card(
+        &mut self,
+        ui: &mut Ui,
+        volume_change: &mut Option<(String, u8)>,
+        mute_toggle: &mut Option<(String, bool)>,
+    ) {
+        let rows = self.volume_rows();
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                theme::section_title(ui, "Volume des sorties");
+                if rows.len() > 1 {
+                    theme::pill(ui, &rows.len().to_string(), theme::CHIP_BG, theme::TEXT_MUTED);
+                }
+            });
+            if rows.is_empty() {
+                theme::muted(ui, "Aucun appareil de sortie détecté.");
+                return;
+            }
+            ui.add_space(2.0);
+            for (index, row) in rows.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(6.0);
+                    let (rect, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+                    ui.add_space(6.0);
+                }
+                panel_volume_row(ui, row, volume_change, mute_toggle);
+            }
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // Appareils par défaut de Windows
+    // -----------------------------------------------------------------------
+
+    fn panel_default_devices_card(&mut self, ui: &mut Ui) {
+        let devices = self.snapshot.devices.clone();
+        let mut pending: Option<(Flow, String)> = None;
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            theme::section_title(ui, "Appareils par défaut de Windows");
+            let width = ui.available_width();
+            ui.label(
+                RichText::new("Sortie par défaut")
+                    .size(12.0)
+                    .strong()
+                    .color(theme::ACCENT),
+            );
+            if let Some(id) = dashboard::default_device_combo(
+                ui,
+                "panel-default-output",
+                width,
+                &devices,
+                Flow::Output,
+            ) {
+                pending = Some((Flow::Output, id));
+            }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Entrée par défaut (micro)")
+                    .size(12.0)
+                    .strong()
+                    .color(theme::TEAL),
+            );
+            if let Some(id) =
+                dashboard::default_device_combo(ui, "panel-default-input", width, &devices, Flow::Input)
+            {
+                pending = Some((Flow::Input, id));
+            }
+        });
+        if let Some((flow, id)) = pending {
+            self.on_default_device_change(flow, id);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Applications
+    // -----------------------------------------------------------------------
+
+    fn panel_apps_section(&mut self, ui: &mut Ui) {
+        let apps = self.snapshot.apps.clone();
+        let devices = self.snapshot.devices.clone();
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Applications")
+                    .size(16.0)
+                    .strong()
+                    .color(theme::TEXT),
+            );
+            if !apps.is_empty() {
+                theme::pill(ui, &apps.len().to_string(), theme::ACCENT_SOFT, theme::ACCENT);
+            }
+        });
+        ui.add_space(4.0);
+
+        if apps.is_empty() {
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("Aucune application audio détectée")
+                        .size(13.5)
+                        .strong()
+                        .color(theme::TEXT),
+                );
+                theme::muted(
+                    ui,
+                    "Lancez une lecture ou un appel : l'application apparaîtra ici en quelques secondes.",
+                );
+            });
+            return;
+        }
+
+        let mut change: Option<(String, Flow, Option<String>)> = None;
+        for app in &apps {
+            Frame::NONE
+                .fill(theme::CARD)
+                .stroke(Stroke::new(1.0, theme::BORDER))
+                .corner_radius(12)
+                .inner_margin(Margin::same(12))
+                .shadow(theme::card_shadow())
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.horizontal(|ui| {
+                        if let Some(texture) = self.textures.get(&app.info.key) {
+                            ui.add(
+                                egui::Image::new((texture.id(), vec2(34.0, 34.0)))
+                                    .corner_radius(8),
+                            );
+                        } else {
+                            dashboard::app_avatar(ui, &app.info);
+                        }
+                        ui.add_space(2.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(1.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&app.info.name)
+                                        .size(13.5)
+                                        .strong()
+                                        .color(theme::TEXT),
+                                )
+                                .truncate(),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&app.info.exe)
+                                            .size(11.0)
+                                            .color(theme::TEXT_FAINT),
+                                    )
+                                    .truncate(),
+                                );
+                                if app.is_playing() {
+                                    dashboard::status_dot(ui, theme::ACCENT, "Son");
+                                }
+                                if app.is_recording() {
+                                    dashboard::status_dot(ui, theme::TEAL, "Micro");
+                                }
+                            });
+                        });
+                    });
+                    let width = ui.available_width();
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new("Sortie (son)")
+                            .size(11.5)
+                            .strong()
+                            .color(theme::ACCENT),
+                    );
+                    if let Some(choice) = dashboard::app_route_combo(
+                        ui,
+                        &format!("panel-route-out-{}", app.info.key),
+                        width,
+                        &devices,
+                        Flow::Output,
+                        app.output_route.as_deref(),
+                    ) {
+                        change = Some((app.info.key.clone(), Flow::Output, choice));
+                    }
+                    ui.label(
+                        RichText::new("Entrée (micro)")
+                            .size(11.5)
+                            .strong()
+                            .color(theme::TEAL),
+                    );
+                    if let Some(choice) = dashboard::app_route_combo(
+                        ui,
+                        &format!("panel-route-in-{}", app.info.key),
+                        width,
+                        &devices,
+                        Flow::Input,
+                        app.input_route.as_deref(),
+                    ) {
+                        change = Some((app.info.key.clone(), Flow::Input, choice));
+                    }
+                });
+            ui.add_space(6.0);
+        }
+
+        if let Some((key, flow, device)) = change {
+            self.on_app_route_change(&key, flow, device);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Profils
+    // -----------------------------------------------------------------------
+
+    fn panel_profiles_card(&mut self, ui: &mut Ui) {
+        let profiles = self.config.profiles.clone();
+        let active = self.config.active_profile.clone();
+        let mut apply: Option<String> = None;
+        let mut deactivate = false;
+
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                theme::section_title(ui, "Profils");
+                if let Some(name) = &active {
+                    theme::pill(
+                        ui,
+                        &format!("Actif : {}", shorten(name, 18)),
+                        theme::ACCENT_SOFT,
+                        theme::ACCENT,
+                    );
+                }
+            });
+            if profiles.is_empty() {
+                theme::muted(
+                    ui,
+                    "Aucun profil enregistré. Créez vos profils dans la fenêtre principale, page Profils.",
+                );
+                return;
+            }
+            for profile in &profiles {
+                let is_active = active
+                    .as_deref()
+                    .map(|name| name.eq_ignore_ascii_case(&profile.name))
+                    .unwrap_or(false);
+                let button_w = 108.0;
+                ui.horizontal(|ui| {
+                    let left_w = (ui.available_width() - button_w - 8.0).max(100.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(left_w, 32.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&profile.name)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(theme::TEXT),
+                                )
+                                .truncate(),
+                            );
+                            if is_active {
+                                theme::pill(ui, "Actif", theme::ACCENT_SOFT, theme::ACCENT);
+                            }
+                        },
+                    );
+                    let palette = if is_active {
+                        theme::SECONDARY
+                    } else {
+                        theme::PRIMARY
+                    };
+                    let label = if is_active { "Réappliquer" } else { "Appliquer" };
+                    if theme::button_sized(ui, palette, label, vec2(button_w, 32.0)).clicked() {
+                        apply = Some(profile.name.clone());
+                    }
+                });
+            }
+            if active.is_some() && theme::button(ui, theme::SOFT, "Désactiver le profil actif").clicked() {
+                deactivate = true;
+            }
+        });
+
+        if let Some(name) = apply {
+            self.apply_profile(&name);
+        }
+        if deactivate {
+            self.deactivate_profile();
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Raccourci clavier du panneau
+    // -----------------------------------------------------------------------
+
+    fn panel_shortcut_card(&mut self, ui: &mut Ui) {
+        let shortcut = self.current_shortcut();
+        let default = Shortcut::default();
+        let capturing = self.shortcut_capture;
+        let hook_available = self.hotkeys.is_some();
+        let mut begin = false;
+        let mut cancel = false;
+        let mut reset = false;
+
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 7.0;
+            theme::section_title(ui, "Raccourci du panneau");
+
+            if capturing {
+                Frame::NONE
+                    .fill(theme::ACCENT_SOFT)
+                    .stroke(Stroke::new(1.0, theme::ACCENT_LIGHT))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
+                                .size(13.0)
+                                .strong()
+                                .color(theme::ACCENT),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Maintenez les touches ensemble, par exemple Ctrl + Alt + P. Il faut au moins Ctrl, Alt ou la touche Windows. Échap annule.",
+                            )
+                            .size(12.0)
+                            .color(theme::TEXT_MUTED),
+                        );
+                    });
+                if theme::button(ui, theme::SOFT, "Annuler").clicked() {
+                    cancel = true;
+                }
+            } else {
+                // Le raccourci en cours, dans un encadré pleine largeur.
+                Frame::NONE
+                    .fill(Color32::from_rgb(0xF7, 0xF8, 0xFC))
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .corner_radius(9)
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(shortcut.label())
+                                .size(13.5)
+                                .strong()
+                                .color(theme::TEXT),
+                        );
+                    });
+                if hook_available {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::button_sized(ui, theme::SECONDARY, "Changer", vec2(0.0, 32.0))
+                            .on_hover_text("Choisir un autre raccourci en appuyant sur les touches.")
+                            .clicked()
+                        {
+                            begin = true;
+                        }
+                        if shortcut != default {
+                            ui.add_space(2.0);
+                            if theme::button_sized(ui, theme::SOFT, "Par défaut", vec2(0.0, 32.0))
+                                .on_hover_text("Revenir à Ctrl + Num 9 + Num 8.")
+                                .clicked()
+                            {
+                                reset = true;
+                            }
+                        }
+                    });
+                }
+                if !hook_available {
+                    ui.label(
+                        RichText::new(
+                            "Le raccourci clavier global n'est pas disponible. Utilisez le bouton « Panneau rapide » de la fenêtre principale.",
+                        )
+                        .size(12.0)
+                        .color(theme::WARN),
+                    );
+                } else {
+                    theme::muted(
+                        ui,
+                        "Affiche ou masque ce panneau, même fenêtre principale masquée dans la zone de notification.",
+                    );
+                }
+            }
+        });
+
+        if begin {
+            self.begin_shortcut_capture();
+        }
+        if cancel {
+            self.cancel_shortcut_capture();
+        }
+        if reset {
+            self.apply_shortcut_change(Shortcut::default());
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Éléments du panneau
+// ---------------------------------------------------------------------------
+
+/// Ligne de volume adaptée à la largeur du panneau : le nom et le bouton muet
+/// sur une ligne, le curseur en dessous sur toute la largeur.
+fn panel_volume_row(
+    ui: &mut Ui,
+    row: &VolumeRow,
+    volume_change: &mut Option<(String, u8)>,
+    mute_toggle: &mut Option<(String, bool)>,
+) {
+    let (badge_bg, badge_fg, kind) = if row.muted {
+        (theme::DANGER_BG, theme::DANGER, theme::IconKind::SpeakerMuted)
+    } else {
+        (theme::ACCENT_SOFT, theme::ACCENT, theme::IconKind::Speaker)
+    };
+    ui.horizontal(|ui| {
+        theme::icon_badge(ui, 32.0, badge_bg, badge_fg, kind);
+        // Place réservée à droite : pourcentage (46), bouton muet (32) et les
+        // espacements automatiques entre les éléments.
+        let right_w = 46.0 + 32.0 + 2.0 * ui.spacing().item_spacing.x;
+        let name_w = (ui.available_width() - right_w).max(80.0);
+        ui.allocate_ui_with_layout(
+            vec2(name_w, 36.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add_space(1.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&row.name)
+                            .size(13.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    )
+                    .truncate(),
+                );
+                if row.is_default {
+                    ui.label(
+                        RichText::new("Sortie par défaut de Windows")
+                            .size(10.5)
+                            .color(theme::ACCENT),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new("Sortie audio")
+                            .size(10.5)
+                            .color(theme::TEXT_FAINT),
+                    );
+                }
+            },
+        );
+        ui.allocate_ui_with_layout(
+            vec2(46.0, 24.0),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                if row.adjustable {
+                    ui.label(
+                        RichText::new(format!("{} %", row.percent))
+                            .size(12.5)
+                            .strong()
+                            .color(if row.muted {
+                                theme::TEXT_FAINT
+                            } else {
+                                theme::TEXT
+                            }),
+                    );
+                } else {
+                    ui.label(RichText::new("—").size(12.5).color(theme::TEXT_FAINT));
+                }
+            },
+        );
+        if row.adjustable {
+            if theme::mute_button(ui, &format!("panel-mute-{}", row.id), row.muted) {
+                *mute_toggle = Some((row.id.clone(), !row.muted));
+            }
+        } else {
+            let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+            let inner = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+            theme::paint_icon(
+                ui.painter(),
+                inner,
+                theme::IconKind::SpeakerMuted,
+                theme::BORDER_STRONG,
+            );
+        }
+    });
+    if row.adjustable {
+        if let Some(value) = theme::volume_slider(
+            ui,
+            &format!("panel-volume-{}", row.id),
+            ui.available_width(),
+            row.percent,
+            row.muted,
+        ) {
+            *volume_change = Some((row.id.clone(), value));
+        }
+    } else {
+        ui.label(
+            RichText::new("Volume non réglable sur cet appareil")
+                .size(11.5)
+                .color(theme::TEXT_FAINT),
+        );
+    }
+}
+
+/// Bouton de fermeture du panneau (croix blanche sur l'en-tête sombre).
+fn panel_close_button(ui: &mut Ui) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    let response = response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Fermer le panneau");
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(8), Color32::from_white_alpha(30));
+    }
+    let center = rect.center();
+    let half = 5.5;
+    let stroke = Stroke::new(1.8, Color32::from_rgb(0xEA, 0xEC, 0xF7));
+    ui.painter().line_segment(
+        [
+            pos2(center.x - half, center.y - half),
+            pos2(center.x + half, center.y + half),
+        ],
+        stroke,
+    );
+    ui.painter().line_segment(
+        [
+            pos2(center.x + half, center.y - half),
+            pos2(center.x - half, center.y + half),
+        ],
+        stroke,
+    );
+    response.clicked()
+}

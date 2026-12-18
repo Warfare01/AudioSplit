@@ -7,6 +7,7 @@
 
 mod audio;
 mod config;
+mod hotkey;
 mod icon;
 mod tray;
 mod ui;
@@ -99,12 +100,32 @@ fn run_gui() -> Result<(), String> {
                 }
             };
 
+            // Raccourci clavier global du panneau rapide (crochet clavier de bas
+            // niveau). En cas d'échec, le panneau reste accessible par le bouton
+            // « Panneau rapide » de la fenêtre principale. On retire d'abord
+            // l'entrée brute clavier de winit pour que le crochet reste actif
+            // quand une fenêtre d'AudioSplit a le focus.
+            if !hotkey::release_keyboard_raw_input() {
+                startup_issues.push(
+                    "Le raccourci clavier global peut ne pas répondre quand une fenêtre d'AudioSplit est au premier plan. Cliquez sur une autre fenêtre, puis utilisez le raccourci."
+                        .to_string(),
+                );
+            }
+            let hotkeys = match hotkey::install(config.shortcut(), cc.egui_ctx.clone()) {
+                Ok(hotkeys) => Some(hotkeys),
+                Err(error) => {
+                    startup_issues.push(error);
+                    None
+                }
+            };
+
             Ok(Box::new(ui::App::new(
                 cc,
                 worker,
                 config,
                 startup_issues,
                 tray,
+                hotkeys,
             )))
         }),
     )
@@ -118,9 +139,11 @@ fn run_diagnostic() {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut snapshot: Option<Snapshot> = None;
 
+    let (config, _) = Config::load();
     println!("AudioSplit {} — diagnostic", env!("CARGO_PKG_VERSION"));
     println!("Build Windows : {}", audio::win::windows_build());
     println!("Fichier de réglages : {}", Config::path().display());
+    println!("Raccourci du panneau rapide : {}", config.shortcut().label());
 
     while Instant::now() < deadline {
         match worker.rx.recv_timeout(Duration::from_millis(250)) {

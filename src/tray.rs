@@ -85,9 +85,11 @@ pub fn setup(ctx: egui::Context, icon: &IconRgba) -> Result<Tray, String> {
     Ok(Tray { _icon: tray })
 }
 
-/// Demande à eframe de réafficher, restaurer et mettre au premier plan la fenêtre.
-fn show_window(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+/// Demande à eframe de réafficher, restaurer et mettre au premier plan la fenêtre
+/// principale (même si le panneau rapide a le focus).
+pub fn show_window(ctx: &egui::Context) {
+    use egui::ViewportId;
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Focus);
 }

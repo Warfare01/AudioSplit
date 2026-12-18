@@ -81,6 +81,29 @@ impl App {
         });
         ui.add_space(12.0);
 
+        help_card(
+            ui,
+            Some(theme::ACCENT_LIGHT),
+            "Le panneau rapide et son raccourci",
+            |ui| {
+                help_paragraph(
+                    ui,
+                    "Le raccourci global Ctrl + Num 9 + Num 8 (maintenir Ctrl, puis appuyer sur 9 et 8 du pavé numérique) affiche ou masque un panneau collé au bord droit de l'écran, par-dessus les autres fenêtres. Il fonctionne aussi quand la fenêtre principale est masquée dans la zone de notification. Les autres applications reçoivent aussi ces touches : le raccourci n'en bloque aucune. Le bouton « Panneau rapide » de la fenêtre principale fait la même chose.",
+                );
+                ui.add_space(6.0);
+                help_paragraph(
+                    ui,
+                    "Le panneau règle le volume des sorties, les appareils par défaut de Windows, le routage des applications, les profils et le raccourci lui-même.",
+                );
+                ui.add_space(6.0);
+                help_paragraph(
+                    ui,
+                    "Pour changer le raccourci : carte « Raccourci du panneau », bouton « Changer », maintenez les touches du nouveau raccourci puis relâchez-les. Échap ou « Annuler » annule. Il faut au moins Ctrl, Alt ou la touche Windows, et 4 touches au maximum. « Par défaut » remet Ctrl + Num 9 + Num 8.",
+                );
+            },
+        );
+        ui.add_space(12.0);
+
         help_card(ui, None, "Limites connues", |ui| {
             help_bullet(ui, "Une application n'apparaît dans le tableau de bord que lorsqu'elle joue ou enregistre du son.");
             help_bullet(ui, "Les sons système de Windows ne sont pas routés par application.");
@@ -88,6 +111,7 @@ impl App {
             help_bullet(ui, "Un profil agit sur les applications présentes au moment de son enregistrement. Les autres ne sont pas modifiées.");
             help_bullet(ui, "Si un appareil est débranché, l'application concernée affiche « Appareil introuvable » jusqu'à ce que vous choisissiez un autre appareil.");
             help_bullet(ui, "Le routage par application demande Windows 11. Le changement des appareils par défaut reste possible.");
+            help_bullet(ui, "Le raccourci du panneau rapide n'agit que si AudioSplit est lancé (même masqué dans la zone de notification) ; il contient au moins Ctrl, Alt ou la touche Windows.");
             help_bullet(ui, "L'extension Chromium optionnelle (phase 2) se trouve dans le dossier « extension » du projet ; le README explique son installation en mode développeur.");
         });
     }

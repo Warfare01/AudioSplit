@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::hotkey::Shortcut;
+
 /// Dossier créé dans `%APPDATA%`.
 pub const APP_DIR: &str = "AudioSplit";
 /// Nom du fichier de réglages.
@@ -25,6 +27,9 @@ pub struct Config {
     pub version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_profile: Option<String>,
+    /// Raccourci clavier global du panneau rapide (« Ctrl+Num9+Num8 »…).
+    #[serde(default = "default_panel_shortcut")]
+    pub panel_shortcut: String,
     #[serde(default)]
     pub profiles: Vec<Profile>,
 }
@@ -33,11 +38,16 @@ fn default_version() -> u32 {
     CONFIG_VERSION
 }
 
+fn default_panel_shortcut() -> String {
+    Shortcut::default().format()
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             version: CONFIG_VERSION,
             active_profile: None,
+            panel_shortcut: default_panel_shortcut(),
             profiles: Vec::new(),
         }
     }
@@ -214,6 +224,22 @@ impl Config {
                 .find(|p| p.name.eq_ignore_ascii_case(active.trim()))
                 .map(|p| p.name.clone())
         });
+        // Un raccourci illisible ou refusé revient au raccourci par défaut.
+        self.panel_shortcut = match Shortcut::parse(self.panel_shortcut.trim()) {
+            Some(shortcut) => shortcut.format(),
+            None => default_panel_shortcut(),
+        };
+    }
+
+    /// Raccourci clavier du panneau rapide (valeur par défaut si le texte
+    /// enregistré est invalide).
+    pub fn shortcut(&self) -> Shortcut {
+        Shortcut::parse(&self.panel_shortcut).unwrap_or_default()
+    }
+
+    /// Enregistre un nouveau raccourci du panneau rapide dans les réglages.
+    pub fn set_shortcut(&mut self, shortcut: &Shortcut) {
+        self.panel_shortcut = shortcut.format();
     }
 
     /// Cherche un profil par son nom (sans tenir compte de la casse).
@@ -272,6 +298,7 @@ mod tests {
         Config {
             version: CONFIG_VERSION,
             active_profile: Some("Jeu + navigateur".to_string()),
+            panel_shortcut: default_panel_shortcut(),
             profiles: vec![Profile {
                 name: "Jeu + navigateur".to_string(),
                 default_output: Some("{0.0.0.00000000}.{out}".to_string()),
@@ -346,6 +373,7 @@ mod tests {
         let mut config = Config {
             version: 0,
             active_profile: Some("  autre  ".to_string()),
+            panel_shortcut: "invalide".to_string(),
             profiles: vec![
                 Profile {
                     name: "  Jeu  ".into(),
@@ -372,6 +400,34 @@ mod tests {
         assert_eq!(config.profiles[0].name, "Jeu");
         assert_eq!(config.active_profile, None);
         assert_eq!(config.version, CONFIG_VERSION);
+        assert_eq!(config.panel_shortcut, "Ctrl+Num9+Num8");
+    }
+
+    #[test]
+    fn panel_shortcut_is_saved_and_invalid_text_falls_back() {
+        let path = temp_path("shortcut");
+        let mut config = Config::default();
+        assert_eq!(config.shortcut(), Shortcut::default());
+        let custom = Shortcut {
+            ctrl: true,
+            alt: true,
+            shift: false,
+            win: false,
+            keys: vec![0x50],
+        };
+        config.set_shortcut(&custom);
+        assert_eq!(config.panel_shortcut, "Ctrl+Alt+P");
+        config.save_to(&path).expect("enregistrement");
+        let (loaded, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(loaded.shortcut(), custom);
+        // Texte refusé (Maj seule) : retour au raccourci par défaut.
+        std::fs::write(&path, "panel_shortcut = \"Maj+A\"\n").unwrap();
+        let (loaded, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(loaded.shortcut(), Shortcut::default());
+        assert_eq!(loaded.panel_shortcut, "Ctrl+Num9+Num8");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

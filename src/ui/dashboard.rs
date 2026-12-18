@@ -146,10 +146,12 @@ impl App {
     // Volume des sorties (casque, écouteurs, haut-parleurs…)
     // -----------------------------------------------------------------------
 
-    fn output_volumes_card(&mut self, ui: &mut Ui) {
+    /// Lignes de la carte « Volume des sorties » (partagées avec le panneau
+    /// rapide) : pour chaque sortie, le volume et l'état muet en attente de
+    /// confirmation s'il y en a un.
+    pub(crate) fn volume_rows(&self) -> Vec<VolumeRow> {
         let default_output = self.snapshot.devices.default_output.clone();
-        let rows: Vec<VolumeRow> = self
-            .snapshot
+        self.snapshot
             .devices
             .outputs
             .iter()
@@ -170,7 +172,11 @@ impl App {
                         .unwrap_or(false),
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    fn output_volumes_card(&mut self, ui: &mut Ui) {
+        let rows = self.volume_rows();
 
         let mut volume_change: Option<(String, u8)> = None;
         let mut mute_toggle: Option<(String, bool)> = None;
@@ -504,13 +510,13 @@ impl App {
 }
 
 /// Données affichées pour une sortie dans la carte « Volume des sorties ».
-struct VolumeRow {
-    id: String,
-    name: String,
-    percent: u8,
-    muted: bool,
-    adjustable: bool,
-    is_default: bool,
+pub(crate) struct VolumeRow {
+    pub id: String,
+    pub name: String,
+    pub percent: u8,
+    pub muted: bool,
+    pub adjustable: bool,
+    pub is_default: bool,
 }
 
 /// Affiche une sortie dans la carte « Volume des sorties ». Renvoie le volume
@@ -650,7 +656,7 @@ fn warning_banner(ui: &mut Ui, text: &str) {
         });
 }
 
-fn default_device_combo(
+pub(crate) fn default_device_combo(
     ui: &mut Ui,
     salt: &str,
     width: f32,
@@ -706,7 +712,7 @@ fn default_device_combo(
 
 /// Liste déroulante d'une application : « Par défaut », appareils disponibles,
 /// et éventuellement l'appareil mémorisé devenu introuvable.
-fn app_route_combo(
+pub(crate) fn app_route_combo(
     ui: &mut Ui,
     salt: &str,
     width: f32,
@@ -772,7 +778,7 @@ fn app_route_combo(
     if unchanged { None } else { Some(choice) }
 }
 
-fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
+pub(crate) fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 3.0, color);
     ui.label(
@@ -783,7 +789,7 @@ fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
 }
 
 /// Avatar de secours quand aucune icône n'a pu être extraite de l'exécutable.
-fn app_avatar(ui: &mut Ui, info: &AppInfo) {
+pub(crate) fn app_avatar(ui: &mut Ui, info: &AppInfo) {
     let (rect, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
     let hash = info
         .key

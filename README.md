@@ -55,6 +55,11 @@ casque pour le jeu.
   « Jeu + navigateur »), les appliquer, les réappliquer ou les supprimer en un
   clic. Un profil actif s'applique aux applications ouvertes et à chaque
   application listée qui démarre ensuite.
+- **Panneau rapide** : un panneau étroit collé au bord droit de l'écran,
+  toujours au premier plan, s'affiche et se masque avec le raccourci clavier
+  global **Ctrl + Num 9 + Num 8** (pavé numérique) ou le bouton « Panneau
+  rapide ». On y règle le volume des sorties, les appareils par défaut, le
+  routage des applications, les profils et le raccourci lui-même.
 - **Tableau de bord** : une seule fenêtre, chaque application avec ses deux
   menus (sortie et entrée), une page Profils et une page Aide.
 - **Zone de notification** : fermer la fenêtre ne quitte pas l'application ;
@@ -204,7 +209,7 @@ Options en ligne de commande :
 | Option | Effet |
 | --- | --- |
 | *(aucune)* | Ouvre l'interface graphique. |
-| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, appareils (avec leur volume pour les sorties), applications actives et leurs routages. Ne modifie rien. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, appareils (avec leur volume pour les sorties), applications actives et leurs routages. Ne modifie rien. |
 | `--version` (ou `-V`) | Affiche le numéro de version. |
 
 Astuce : pour lancer AudioSplit au démarrage de Windows, placez un raccourci
@@ -242,6 +247,30 @@ vers `audiosplit.exe` dans le dossier `shell:startup` (touche Windows + R).
 Une application n'apparaît dans la liste que lorsqu'elle a une session audio
 **active** (elle joue ou enregistre du son). Lancez une lecture pour la faire
 apparaître.
+
+### Panneau rapide et raccourci clavier
+
+- **Afficher ou masquer** : maintenez **Ctrl**, puis appuyez sur **9** et **8**
+  du pavé numérique (raccourci par défaut : `Ctrl + Num 9 + Num 8`). Le panneau
+  apparaît collé au bord droit de l'écran principal, par-dessus les autres
+  fenêtres ; refaites le raccourci pour le masquer. Le bouton **« Panneau
+  rapide »** de la barre du haut de la fenêtre principale fait la même chose.
+- Le raccourci fonctionne aussi quand la fenêtre principale est masquée dans la
+  zone de notification. Il n'empêche aucune touche d'arriver aux autres
+  applications. Il n'agit que tant qu'AudioSplit est lancé.
+- Le panneau contient : **Volume des sorties** (curseur et muet), **Raccourci
+  du panneau**, **Appareils par défaut**, **Applications** (sortie et micro),
+  **Profils** (Appliquer, Réappliquer, Désactiver) et le bouton **« Ouvrir
+  AudioSplit »**. La croix **✕** ferme le panneau.
+- **Changer le raccourci** : carte « Raccourci du panneau », bouton
+  **Changer** ; maintenez les touches du nouveau raccourci (par exemple
+  Ctrl + Alt + P) puis relâchez-les. **Échap** ou **Annuler** annule.
+  Règles : au moins **Ctrl**, **Alt** ou la **touche Windows** ; de 1 à
+  4 touches ; Échap est réservé ; Ctrl + Alt + Suppr est réservé par Windows.
+  Le bouton **« Par défaut »** remet Ctrl + Num 9 + Num 8. Le nouveau raccourci
+  est enregistré dans `config.toml` et actif immédiatement.
+- Si Windows refuse le raccourci global, un message le signale au démarrage ;
+  le panneau reste accessible par le bouton « Panneau rapide ».
 
 ### Profils
 
@@ -286,6 +315,9 @@ Les profils sont stockés dans `%APPDATA%\AudioSplit\config.toml`.
 | Raccourci | Action |
 | --- | --- |
 | Ctrl+R | Actualiser la liste des appareils et des applications. |
+| Ctrl + Num 9 + Num 8 (pavé numérique) | Afficher ou masquer le panneau rapide. Raccourci global modifiable dans le panneau (bouton « Changer »). |
+
+Pendant la capture d'un nouveau raccourci, Échap annule la modification.
 
 ---
 
@@ -392,14 +424,15 @@ Remarques :
 | --- | --- |
 | Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
 | Volume de chaque sortie (curseur et muet) | Mémorisé par **Windows** (volume général de l'appareil, le même que dans le mélangeur de volume). Il reste actif quand AudioSplit est fermé. |
-| Profils et profil actif | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
+| Profils, profil actif et raccourci du panneau rapide | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
 
-Le fichier de configuration est créé au premier enregistrement d'un profil.
-Exemple :
+Le fichier de configuration est créé au premier enregistrement d'un profil ou
+d'un raccourci. Exemple :
 
 ```toml
 version = 1
 active_profile = "Jeu + navigateur"
+panel_shortcut = "Ctrl+Num9+Num8"
 
 [[profiles]]
 name = "Jeu + navigateur"
@@ -420,6 +453,9 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   l'application.
 - `output` et `input` identifient un appareil ; leur absence signifie
   « par défaut Windows ».
+- `panel_shortcut` est le raccourci du panneau rapide, au format
+  `Modificateurs+Touches` (`Ctrl+Num9+Num8` par défaut). Un texte inconnu ou
+  invalide est remplacé par le raccourci par défaut au chargement.
 - Si le fichier est illisible ou invalide, AudioSplit le met de côté
   (`config.toml.invalide`) et repart sur des réglages vides avec un message
   d'avertissement. Les valeurs incohérentes (profil actif inexistant, doublons)
@@ -457,6 +493,10 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   désactivé).
 - **Windows 10** : le routage par application demande Windows 11. Sur Windows
   10, AudioSplit change seulement les appareils par défaut.
+- **Raccourci du panneau rapide** : il n'agit que tant qu'AudioSplit est lancé
+  (même masqué dans la zone de notification) ; il doit contenir Ctrl, Alt ou
+  la touche Windows, et Échap est réservé pour annuler la capture. Les autres
+  applications reçoivent aussi ces touches : le raccourci n'en bloque aucune.
 - **Démarrage automatique** : non intégré ; utilisez un raccourci dans
   `shell:startup`.
 - **Non inclus** (hors périmètre) : mélangeur avancé (égaliseur, effets,
@@ -491,6 +531,9 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 | « Profil « … » appliqué : … » / « Profil « … » — [Application] : … » | Erreur pendant l'application d'un profil (appareil débranché…). | Corrigez l'appareil ; le profil réessaie toutes les 6 secondes. |
 | « Windows n'a pas pu changer l'appareil par défaut (code 0x…). » | Refus de Windows. | Vérifiez l'appareil choisi, réessayez. |
 | « Impossible de préparer l'icône de la zone de notification : … » / « Impossible d'afficher l'icône dans la zone de notification : … » (suivi de « La fenêtre fonctionne quand même… ») | Icône de notification indisponible. | La fenêtre reste utilisable ; pour tout arrêter, fermez le processus `audiosplit.exe` (gestionnaire de tâches). |
+| « Impossible d'installer le raccourci clavier global (code Windows 0x…). Le panneau rapide reste accessible par le bouton « Panneau rapide ». » | Windows a refusé le crochet clavier. | Le panneau reste accessible par le bouton « Panneau rapide » ; redémarrez AudioSplit. |
+| « Le raccourci clavier global n'a pas pu démarrer à temps. Redémarrez AudioSplit. » | Le fil du crochet clavier ne répond pas. | Redémarrez AudioSplit. |
+| « Le raccourci doit contenir Ctrl, Alt ou la touche Windows, en plus des autres touches. » (ou « Le raccourci contient deux fois la même touche. », « La touche Échap est réservée pour annuler la modification du raccourci. ») | Raccourci composé refusé pendant la capture. | Composez un autre raccourci ; le raccourci précédent reste actif. |
 
 En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 (appareils, applications, routages) sans rien modifier.
@@ -523,7 +566,8 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   └── icon.png
 └── src/
     ├── main.rs                # point d'entrée, options --diagnostic / --version
-    ├── config.rs              # configuration TOML, profils, validation
+    ├── config.rs              # configuration TOML, profils, raccourci, validation
+    ├── hotkey.rs              # raccourci clavier global (crochet clavier de bas niveau)
     ├── icon.rs                # icône dessinée par code (aucune image requise)
     ├── tray.rs                # icône et menu de la zone de notification
     ├── audio/
@@ -533,6 +577,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
     │   └── win.rs             # utilitaires Win32 (processus, icônes, version…)
     └── ui/
         ├── mod.rs             # état de l'interface, barre latérale, barre du haut, toasts
+        ├── panel.rs           # panneau rapide (bord droit de l'écran)
         ├── theme.rs           # palette, styles, icônes vectorielles, listes déroulantes
         ├── dashboard.rs       # page Tableau de bord
         ├── profiles.rs        # page Profils
@@ -570,6 +615,18 @@ Séparation des rôles :
   externe. Les icônes d'applications sont extraites des exécutables (vrai
   bitmap du `HICON`, redimensionné proprement) ; à défaut, un avatar coloré
   avec les initiales est dessiné.
+- **Raccourci global et panneau rapide** (`src/hotkey.rs`, `src/ui/panel.rs`) :
+  crochet `WH_KEYBOARD_LL` dans un fil dédié (« hotkey-hook ») avec sa boucle
+  de messages ; il n'intercepte aucune touche. Un raccourci est un ensemble de
+  touches maintenues ensemble (modificateurs + 1 à 4 touches), comparé à chaque
+  appui et déclenché une seule fois par appui. La capture d'un nouveau
+  raccourci passe par le même crochet. L'entrée brute clavier de winit est
+  retirée au démarrage (`RegisterRawInputDevices` / `RIDEV_REMOVE`) pour que
+  le crochet reste actif quand une fenêtre d'AudioSplit a le focus ; un fil
+  « hotkey-wake » réveille l'interface sans retarder le crochet. Le panneau est
+  une vue immédiate egui (`show_viewport_immediate`) dans une fenêtre sans
+  bordure, toujours au premier plan, positionnée sur la zone de travail de
+  l'écran principal (`GetMonitorInfoW`, `GetDpiForMonitor`).
 
 ---
 
@@ -587,6 +644,11 @@ Tests unitaires inclus :
   entrée) et aller-retour.
 - `audio::engine` : textes d'erreur en français, choix des processus ciblés,
   mise en forme des noms, conversion du volume en pourcentage.
+- `config.rs` : le raccourci `panel_shortcut` est enregistré et un texte
+  invalide revient au raccourci par défaut.
+- `hotkey.rs` : validation, formatage, analyse et libellés des raccourcis ;
+  déclenchement (une seule fois par appui), normalisation du pavé numérique
+  (Verr. num. éteint), capture d'un raccourci, refus et annulation.
 
 Diagnostic sans fenêtre ni modification :
 
@@ -600,6 +662,7 @@ Exemple de sortie :
 AudioSplit 1.0.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
+Raccourci du panneau rapide : Ctrl + Num 9 + Num 8
 Routage par application : disponible
 
 Sorties (3) :

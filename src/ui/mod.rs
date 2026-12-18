@@ -3,6 +3,7 @@
 
 pub mod dashboard;
 pub mod help;
+pub mod panel;
 pub mod profiles;
 pub mod theme;
 
@@ -19,6 +20,7 @@ use crate::audio::{
     Command, Flow, Notice, NoticeLevel, RouteWant, Snapshot, Worker, WorkerMessage,
 };
 use crate::config::{Config, Profile, ProfileApp};
+use crate::hotkey::{HotkeyEvent, Hotkeys, Shortcut};
 use crate::icon;
 use crate::tray::Tray;
 
@@ -72,6 +74,12 @@ pub struct App {
     pub(crate) confirm_delete: Option<String>,
     pub(crate) config_path: String,
     pub(crate) device_drafts: HashMap<String, DeviceDraft>,
+    /// Raccourci clavier global (absent si Windows a refusé le crochet clavier).
+    pub(crate) hotkeys: Option<Hotkeys>,
+    /// Vrai quand le panneau rapide de droite doit être affiché.
+    pub(crate) panel_visible: bool,
+    /// Vrai pendant l'attente d'un nouveau raccourci clavier.
+    pub(crate) shortcut_capture: bool,
     pub(crate) _tray: Option<Tray>,
 }
 
@@ -83,6 +91,7 @@ impl App {
         config: Config,
         startup_issues: Vec<String>,
         tray: Option<Tray>,
+        hotkeys: Option<Hotkeys>,
     ) -> Self {
         theme::install(&cc.egui_ctx);
 
@@ -109,6 +118,9 @@ impl App {
             confirm_delete: None,
             config_path: Config::path().display().to_string(),
             device_drafts: HashMap::new(),
+            hotkeys,
+            panel_visible: false,
+            shortcut_capture: false,
             _tray: tray,
         };
 
@@ -308,6 +320,111 @@ impl App {
             device_id: device_id.to_string(),
             muted,
         });
+    }
+
+    // -----------------------------------------------------------------------
+    // Panneau rapide et raccourci clavier global
+    // -----------------------------------------------------------------------
+
+    /// Raccourci actuellement enregistré dans les réglages.
+    pub(crate) fn current_shortcut(&self) -> Shortcut {
+        self.config.shortcut()
+    }
+
+    /// Traite les événements du crochet clavier : bascule du panneau, capture
+    /// d'un nouveau raccourci.
+    fn handle_hotkey_events(&mut self, ctx: &egui::Context) {
+        let Some(hotkeys) = &self.hotkeys else {
+            return;
+        };
+        let events = hotkeys.drain();
+        for event in events {
+            match event {
+                HotkeyEvent::Toggle => self.toggle_quick_panel(ctx),
+                HotkeyEvent::Captured(shortcut) => self.apply_shortcut_change(shortcut),
+                HotkeyEvent::CaptureInvalid(message) => {
+                    self.push_toast(Notice::error(message));
+                }
+                HotkeyEvent::CaptureCancelled => {
+                    self.shortcut_capture = false;
+                    self.push_toast(Notice::info("Modification du raccourci annulée."));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn toggle_quick_panel(&mut self, ctx: &egui::Context) {
+        if self.panel_visible {
+            self.hide_quick_panel(ctx);
+        } else {
+            self.show_quick_panel(ctx);
+        }
+    }
+
+    pub(crate) fn show_quick_panel(&mut self, ctx: &egui::Context) {
+        // Le panneau ne prend pas le focus clavier à l'ouverture : la frappe
+        // en cours dans une autre application continue normalement. Un clic
+        // dans le panneau l'active.
+        self.panel_visible = true;
+        // Si la fenêtre principale est masquée (zone de notification), une
+        // image complète est nécessaire pour créer la fenêtre du panneau.
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn hide_quick_panel(&mut self, ctx: &egui::Context) {
+        self.cancel_shortcut_capture();
+        self.panel_visible = false;
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        ctx.request_repaint();
+    }
+
+    /// Passe le crochet clavier en mode capture : le prochain raccourci
+    /// composé par l'utilisateur devient le raccourci du panneau.
+    pub(crate) fn begin_shortcut_capture(&mut self) {
+        let Some(hotkeys) = &self.hotkeys else {
+            self.push_toast(Notice::error(
+                "Le raccourci clavier global n'est pas disponible sur ce système.",
+            ));
+            return;
+        };
+        hotkeys.start_capture();
+        self.shortcut_capture = true;
+    }
+
+    /// Annule la capture en cours (bouton Annuler, fermeture du panneau).
+    pub(crate) fn cancel_shortcut_capture(&mut self) {
+        if !self.shortcut_capture {
+            return;
+        }
+        if let Some(hotkeys) = &self.hotkeys {
+            hotkeys.cancel_capture();
+        }
+        self.shortcut_capture = false;
+    }
+
+    /// Enregistre et applique un nouveau raccourci du panneau rapide.
+    pub(crate) fn apply_shortcut_change(&mut self, shortcut: Shortcut) {
+        if let Err(message) = shortcut.validate() {
+            self.push_toast(Notice::error(message));
+            return;
+        }
+        let previous = self.current_shortcut();
+        self.config.set_shortcut(&shortcut);
+        if let Some(hotkeys) = &self.hotkeys {
+            hotkeys.set_shortcut(&shortcut);
+        }
+        self.shortcut_capture = false;
+        if self.save_config() {
+            let label = shortcut.label();
+            if shortcut != previous {
+                self.push_toast(Notice::success(format!(
+                    "Raccourci du panneau : {label}."
+                )));
+            } else {
+                self.push_toast(Notice::info(format!("Le raccourci reste {label}.")));
+            }
+        }
     }
 
     /// Enregistre les réglages actuels sous un nouveau nom de profil.
@@ -612,6 +729,21 @@ impl App {
                     self.refresh();
                 }
                 ui.add_space(6.0);
+                let panel_hint = if self.hotkeys.is_some() {
+                    format!(
+                        "Afficher ou masquer le panneau de droite ({}).",
+                        self.current_shortcut().label()
+                    )
+                } else {
+                    "Afficher ou masquer le panneau de droite.".to_string()
+                };
+                if theme::button_sized(ui, theme::SOFT, "Panneau rapide", vec2(0.0, 32.0))
+                    .on_hover_text(panel_hint)
+                    .clicked()
+                {
+                    self.toggle_quick_panel(ui.ctx());
+                }
+                ui.add_space(6.0);
                 let active = self.config.active_profile.clone();
                 if let Some(name) = active {
                     if theme::button_sized(ui, theme::SOFT, "Désactiver", vec2(0.0, 32.0))
@@ -651,12 +783,16 @@ impl App {
             return;
         }
         let mut dismiss: Option<usize> = None;
+        // Largeur adaptée à la fenêtre (le panneau rapide est plus étroit).
+        let overlay_w = (ctx.content_rect().width() - 44.0).clamp(260.0, 470.0);
+        let frame_w = overlay_w - 24.0;
+        let text_w = (frame_w - 22.0 - 20.0 - 3.0 * 8.0).clamp(160.0, 360.0);
         egui::Area::new(egui::Id::unique("audiosplit-toasts"))
             .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-22.0, -18.0))
             .order(egui::Order::Foreground)
             .interactable(true)
             .show(ctx, |ui| {
-                ui.set_max_width(470.0);
+                ui.set_max_width(overlay_w);
                 ui.with_layout(Layout::top_down(Align::Max), |ui| {
                     for (index, toast) in self.toasts.iter().enumerate().rev() {
                         let (kind, accent, bg, border) = match toast.level {
@@ -692,7 +828,7 @@ impl App {
                                 color: Color32::from_black_alpha(26),
                             })
                             .show(ui, |ui| {
-                                ui.set_max_width(446.0);
+                                ui.set_max_width(frame_w);
                                 // Ordre imposé de gauche à droite (icône, texte, fermeture),
                                 // même si la zone ancrée à droite hérite d'un sens inversé.
                                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -704,7 +840,7 @@ impl App {
                                         kind,
                                     );
                                     ui.allocate_ui_with_layout(
-                                        vec2(360.0, 0.0),
+                                        vec2(text_w, 0.0),
                                         Layout::top_down(Align::Min),
                                         |ui| {
                                             ui.add(
@@ -750,6 +886,7 @@ impl eframe::App for App {
     /// audio, les raccourcis et l'expiration des messages affichés.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_worker_messages(ctx);
+        self.handle_hotkey_events(ctx);
 
         // Le bouton Fermer de Windows masque la fenêtre : l'application reste
         // dans la zone de notification et continue de router le son. Ce
@@ -803,7 +940,11 @@ impl eframe::App for App {
                     });
             });
 
-        self.toasts_overlay(&ctx);
+        if self.panel_visible {
+            self.quick_panel_viewport(&ctx);
+        } else {
+            self.toasts_overlay(&ctx);
+        }
     }
 }
 
