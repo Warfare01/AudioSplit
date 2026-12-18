@@ -53,6 +53,11 @@ impl App {
             ui.add_space(6.0);
             help_paragraph(
                 ui,
+                "Le volume de chaque sortie (casque, écouteurs, haut-parleurs) se règle dans la section « Volume des sorties » du tableau de bord, avec un bouton pour couper le son. C'est le volume général de l'appareil dans Windows : il reste actif quand AudioSplit est fermé.",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
                 "Aucune donnée ne quitte votre ordinateur et aucun droit administrateur n'est demandé.",
             );
             ui.add_space(6.0);
@@ -71,7 +76,7 @@ impl App {
             ui.add_space(6.0);
             help_paragraph(
                 ui,
-                "Un profil actif s'applique immédiatement aux applications ouvertes, puis à chaque application listée dès qu'elle démarre. Un réglage modifié à la main désactive le profil actif : le profil reste enregistré, il ne s'applique simplement plus tout seul. Raccourci : Ctrl+R actualise la liste.",
+                "Un profil actif s'applique immédiatement aux applications ouvertes, puis à chaque application listée dès qu'elle démarre. Un réglage modifié à la main désactive le profil actif : le profil reste enregistré, il ne s'applique simplement plus tout seul. Le volume des sorties ne fait pas partie des profils : chaque appareil garde son volume Windows. Raccourci : Ctrl+R actualise la liste.",
             );
         });
         ui.add_space(12.0);
@@ -79,6 +84,7 @@ impl App {
         help_card(ui, None, "Limites connues", |ui| {
             help_bullet(ui, "Une application n'apparaît dans le tableau de bord que lorsqu'elle joue ou enregistre du son.");
             help_bullet(ui, "Les sons système de Windows ne sont pas routés par application.");
+            help_bullet(ui, "Le volume se règle par sortie (appareil), pas par application : toutes les applications envoyées vers les mêmes écouteurs partagent le même volume. Pour le volume d'une seule application, utilisez le mélangeur de volume de Windows.");
             help_bullet(ui, "Un profil agit sur les applications présentes au moment de son enregistrement. Les autres ne sont pas modifiées.");
             help_bullet(ui, "Si un appareil est débranché, l'application concernée affiche « Appareil introuvable » jusqu'à ce que vous choisissiez un autre appareil.");
             help_bullet(ui, "Le routage par application demande Windows 11. Le changement des appareils par défaut reste possible.");

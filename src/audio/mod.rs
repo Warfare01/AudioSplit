@@ -46,6 +46,11 @@ pub struct DeviceInfo {
     pub id: String,
     /// Nom lisible (« Casque (Realtek Audio) »…).
     pub name: String,
+    /// Volume principal en pourcentage (0 à 100) pour une sortie. `None`
+    /// pour une entrée ou si l'appareil n'offre pas de réglage de volume.
+    pub volume: Option<u8>,
+    /// Vrai si le son de la sortie est coupé (muet).
+    pub muted: bool,
 }
 
 /// Sorties et entrées disponibles, avec les choix par défaut de Windows.
@@ -213,6 +218,10 @@ pub enum Command {
     },
     /// Changer la sortie ou l'entrée par défaut de Windows.
     SetDefaultDevice { flow: Flow, device_id: String },
+    /// Régler le volume principal d'une sortie (0 à 100).
+    SetDeviceVolume { device_id: String, percent: u8 },
+    /// Couper (`true`) ou réactiver (`false`) le son d'une sortie.
+    SetDeviceMuted { device_id: String, muted: bool },
     /// Activer un profil (le fil applique ses routages aux applications qui
     /// démarrent) ou le désactiver (`wants = None`).
     SetProfileWants {

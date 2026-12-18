@@ -6,10 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+use std::ptr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use windows::core::{GUID, Interface};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AudioSessionState, AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
     IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, eConsole,
@@ -32,6 +34,10 @@ const CLSID_MMDEVICE_ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3
 /// Période minimale entre deux tentatives d'application d'un profil qui a
 /// échoué (par exemple appareil débranché).
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(6);
+
+/// Message quand une sortie n'est plus dans la liste (débranchée ou disparue).
+const DEVICE_NOT_FOUND_TEXT: &str =
+    "Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez.";
 
 struct FoundDevice {
     device: IMMDevice,
@@ -57,6 +63,9 @@ struct Engine {
     routing_supported: bool,
     routing_error: Option<String>,
     app_cache: HashMap<String, Arc<AppInfo>>,
+    /// Sorties actives (identifiant en minuscules), pour régler leur volume
+    /// sans relire toute la liste des appareils.
+    output_devices: HashMap<String, IMMDevice>,
     state: Snapshot,
 }
 
@@ -103,6 +112,7 @@ impl Engine {
             routing_supported: routing_supported && routing_error.is_none(),
             routing_error,
             app_cache: HashMap::new(),
+            output_devices: HashMap::new(),
             state: Snapshot::default(),
         })
     }
@@ -126,6 +136,10 @@ impl Engine {
             default_input: default_endpoint_id(&self.enumerator, Flow::Input),
         };
         let apps = self.collect_apps(&outputs, &inputs);
+        self.output_devices = outputs
+            .iter()
+            .map(|found| (found.info.id.to_lowercase(), found.device.clone()))
+            .collect();
         self.state = Snapshot {
             devices,
             apps,
@@ -300,6 +314,58 @@ impl Engine {
                 .unwrap_or_else(|| "appareil introuvable".to_string()),
         }
     }
+
+    /// Règle le volume principal d'une sortie (0 à 100). Renvoie le
+    /// pourcentage appliqué.
+    fn set_device_volume(&self, device_id: &str, percent: u8) -> Result<u8, String> {
+        let control = self.output_volume_control(device_id)?;
+        let percent = percent.min(100);
+        unsafe { control.SetMasterVolumeLevelScalar(percent_to_scalar(percent), ptr::null()) }
+            .map_err(|error| volume_error_text(error.code()))?;
+        // Relit la valeur appliquée : certains pilotes arrondissent le volume.
+        Ok(unsafe { control.GetMasterVolumeLevelScalar() }
+            .map(scalar_to_percent)
+            .unwrap_or(percent))
+    }
+
+    /// Coupe (`true`) ou réactive (`false`) le son d'une sortie. Renvoie l'état
+    /// appliqué.
+    fn set_device_muted(&self, device_id: &str, muted: bool) -> Result<bool, String> {
+        let control = self.output_volume_control(device_id)?;
+        unsafe { control.SetMute(muted, ptr::null()) }
+            .map_err(|error| volume_error_text(error.code()))?;
+        Ok(unsafe { control.GetMute() }
+            .map(|value| value.as_bool())
+            .unwrap_or(muted))
+    }
+
+    /// Ouvre le contrôle de volume d'une sortie active.
+    fn output_volume_control(&self, device_id: &str) -> Result<IAudioEndpointVolume, String> {
+        let Some(device) = self.output_devices.get(&device_id.to_lowercase()) else {
+            return Err(DEVICE_NOT_FOUND_TEXT.to_string());
+        };
+        endpoint_volume(device).map_err(|error| volume_error_text(error.code()))
+    }
+
+    /// Met à jour le volume connu d'une sortie dans la photo courante, sans
+    /// attendre le prochain rafraîchissement complet.
+    fn update_output_volume(&mut self, device_id: &str, volume: Option<u8>, muted: Option<bool>) {
+        let Some(device) = self
+            .state
+            .devices
+            .outputs
+            .iter_mut()
+            .find(|device| device.id.eq_ignore_ascii_case(device_id))
+        else {
+            return;
+        };
+        if let Some(volume) = volume {
+            device.volume = Some(volume);
+        }
+        if let Some(muted) = muted {
+            device.muted = muted;
+        }
+    }
 }
 
 /// Applique un routage de profil à une application. Renvoie la description des
@@ -371,11 +437,36 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
         }
 
         let mut dirty = false;
+        let mut changed = false;
 
         for command in commands {
             match command {
                 Command::Refresh => {
                     dirty = true;
+                }
+                Command::SetDeviceVolume { device_id, percent } => {
+                    match engine.set_device_volume(&device_id, percent) {
+                        Ok(applied) => {
+                            engine.update_output_volume(&device_id, Some(applied), None);
+                            changed = true;
+                        }
+                        Err(error) => {
+                            emit(WorkerMessage::Notice(Notice::error(error)));
+                            dirty = true;
+                        }
+                    }
+                }
+                Command::SetDeviceMuted { device_id, muted } => {
+                    match engine.set_device_muted(&device_id, muted) {
+                        Ok(applied) => {
+                            engine.update_output_volume(&device_id, None, Some(applied));
+                            changed = true;
+                        }
+                        Err(error) => {
+                            emit(WorkerMessage::Notice(Notice::error(error)));
+                            dirty = true;
+                        }
+                    }
                 }
                 Command::SetDefaultDevice { flow, device_id } => {
                     let Some(device) = engine.state.devices.find(flow, &device_id).cloned() else {
@@ -506,6 +597,12 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
         }
 
         if Instant::now() < next_poll && !dirty {
+            if changed {
+                // Photo immédiate après un réglage de volume : l'horodatage
+                // permet à l'interface de lever sa valeur en attente.
+                engine.state.updated_at = Some(Instant::now());
+                emit(WorkerMessage::Snapshot(engine.state.clone()));
+            }
             continue;
         }
 
@@ -583,9 +680,15 @@ fn enumerate_devices(enumerator: &IMMDeviceEnumerator, flow: Flow) -> Vec<FoundD
         let Ok(device) = (unsafe { collection.Item(index) }) else {
             continue;
         };
-        let Some(info) = device_info(&device) else {
+        let Some(mut info) = device_info(&device) else {
             continue;
         };
+        if flow == Flow::Output
+            && let Some((volume, muted)) = read_device_volume(&device)
+        {
+            info.volume = Some(volume);
+            info.muted = muted;
+        }
         devices.push(FoundDevice { device, info });
     }
     devices
@@ -605,7 +708,40 @@ fn device_id(device: &IMMDevice) -> Option<String> {
 fn device_info(device: &IMMDevice) -> Option<DeviceInfo> {
     let id = device_id(device)?;
     let name = friendly_name(device).unwrap_or_else(|| "Périphérique audio".to_string());
-    Some(DeviceInfo { id, name })
+    Some(DeviceInfo {
+        id,
+        name,
+        volume: None,
+        muted: false,
+    })
+}
+
+/// Convertit un volume Windows (0.0 à 1.0) en pourcentage (0 à 100).
+fn scalar_to_percent(scalar: f32) -> u8 {
+    if !scalar.is_finite() {
+        return 0;
+    }
+    (scalar.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+/// Convertit un pourcentage (0 à 100) en volume Windows (0.0 à 1.0).
+fn percent_to_scalar(percent: u8) -> f32 {
+    percent.min(100) as f32 / 100.0
+}
+
+fn endpoint_volume(device: &IMMDevice) -> windows::core::Result<IAudioEndpointVolume> {
+    unsafe { device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
+}
+
+/// Lit le volume principal (en %) et l'état muet d'une sortie. Renvoie `None`
+/// si l'appareil n'expose pas de contrôle de volume.
+fn read_device_volume(device: &IMMDevice) -> Option<(u8, bool)> {
+    let control = endpoint_volume(device).ok()?;
+    let scalar = unsafe { control.GetMasterVolumeLevelScalar() }.ok()?;
+    let muted = unsafe { control.GetMute() }
+        .map(|value| value.as_bool())
+        .unwrap_or(false);
+    Some((scalar_to_percent(scalar), muted))
 }
 
 fn friendly_name(device: &IMMDevice) -> Option<String> {
@@ -663,6 +799,18 @@ fn route_error_text(hr: windows::core::HRESULT, flow: Flow, has_device: bool) ->
     }
 }
 
+/// Message d'erreur lisible pour un `HRESULT` renvoyé par Windows lors d'un
+/// réglage de volume.
+fn volume_error_text(hr: windows::core::HRESULT) -> String {
+    let code = hr.0 as u32;
+    match code {
+        0x8000_4002 => "Ce périphérique de sortie n'offre pas de réglage de volume.".to_string(),
+        0x8007_0005 => "Windows a refusé l'accès au réglage de volume de cet appareil.".to_string(),
+        0x8007_0002 | 0x8007_0490 => DEVICE_NOT_FOUND_TEXT.to_string(),
+        _ => format!("Windows n'a pas pu régler le volume de cet appareil (code 0x{code:08X})."),
+    }
+}
+
 /// Met une majuscule à la première lettre d'un nom de fichier sans description
 /// (« vlc » → « Vlc »).
 fn capitalize(stem: &str) -> String {
@@ -711,5 +859,31 @@ mod tests {
         };
         assert_eq!(app.pids_for(Flow::Output), vec![10]);
         assert_eq!(app.pids_for(Flow::Input), vec![10]);
+    }
+
+    #[test]
+    fn volume_conversions_are_bounded_and_rounded() {
+        assert_eq!(scalar_to_percent(0.0), 0);
+        assert_eq!(scalar_to_percent(1.0), 100);
+        assert_eq!(scalar_to_percent(0.506), 51);
+        assert_eq!(scalar_to_percent(0.504), 50);
+        assert_eq!(scalar_to_percent(1.5), 100);
+        assert_eq!(scalar_to_percent(-0.2), 0);
+        assert_eq!(scalar_to_percent(f32::NAN), 0);
+        assert_eq!(percent_to_scalar(0), 0.0);
+        assert_eq!(percent_to_scalar(50), 0.5);
+        assert_eq!(percent_to_scalar(150), 1.0);
+    }
+
+    #[test]
+    fn volume_error_text_is_french() {
+        let missing_control = volume_error_text(windows::core::HRESULT(0x8000_4002u32 as i32));
+        assert!(missing_control.contains("pas de réglage de volume"));
+        let denied = volume_error_text(windows::core::HRESULT(0x8007_0005u32 as i32));
+        assert!(denied.contains("refusé"));
+        let gone = volume_error_text(windows::core::HRESULT(0x8007_0490u32 as i32));
+        assert!(gone.contains("Appareil introuvable"));
+        let other = volume_error_text(windows::core::HRESULT(0x8000_4005u32 as i32));
+        assert!(other.contains("0x80004005"));
     }
 }

@@ -49,6 +49,15 @@ impl Toast {
     }
 }
 
+/// Volume ou état muet choisi à la main, affiché en attendant que le fil audio
+/// confirme le réglage (évite un retour en arrière pendant un glissement).
+#[derive(Clone, Copy)]
+pub(crate) struct DeviceDraft {
+    pub volume: Option<u8>,
+    pub muted: Option<bool>,
+    pub at: Instant,
+}
+
 /// État complet de l'interface.
 pub struct App {
     pub(crate) worker_tx: Sender<Command>,
@@ -62,6 +71,7 @@ pub struct App {
     pub(crate) profile_name_input: String,
     pub(crate) confirm_delete: Option<String>,
     pub(crate) config_path: String,
+    pub(crate) device_drafts: HashMap<String, DeviceDraft>,
     pub(crate) _tray: Option<Tray>,
 }
 
@@ -98,6 +108,7 @@ impl App {
             profile_name_input: String::new(),
             confirm_delete: None,
             config_path: Config::path().display().to_string(),
+            device_drafts: HashMap::new(),
             _tray: tray,
         };
 
@@ -139,6 +150,16 @@ impl App {
     }
 
     pub(crate) fn push_toast(&mut self, notice: Notice) {
+        // Un message identique déjà affiché est prolongé au lieu d'être
+        // empilé (par exemple la même erreur pendant un glissement de curseur).
+        if let Some(existing) = self
+            .toasts
+            .iter_mut()
+            .find(|toast| toast.level == notice.level && toast.text == notice.text)
+        {
+            existing.created = Instant::now();
+            return;
+        }
         self.toasts.push(Toast {
             level: notice.level,
             text: notice.text,
@@ -165,6 +186,7 @@ impl App {
             match message {
                 WorkerMessage::Snapshot(snapshot) => {
                     self.snapshot = snapshot;
+                    self.prune_device_drafts();
                     self.ensure_app_textures(ctx);
                 }
                 WorkerMessage::Notice(notice) => self.push_toast(notice),
@@ -221,6 +243,71 @@ impl App {
 
     pub(crate) fn on_default_device_change(&mut self, flow: Flow, device_id: String) {
         self.send(Command::SetDefaultDevice { flow, device_id });
+    }
+
+    /// Retire les valeurs en attente quand le fil audio a traité la commande
+    /// (réglage appliqué ou refusé), quand la photo les confirme déjà, ou
+    /// après un délai de sécurité.
+    fn prune_device_drafts(&mut self) {
+        let now = Instant::now();
+        let updated_at = self.snapshot.updated_at;
+        let outputs = &self.snapshot.devices.outputs;
+        self.device_drafts.retain(|id, draft| {
+            if now.duration_since(draft.at) > Duration::from_millis(1500) {
+                return false;
+            }
+            let Some(device) = outputs.iter().find(|d| d.id.eq_ignore_ascii_case(id)) else {
+                return false;
+            };
+            // Une photo postérieure à la demande signifie que le fil audio a
+            // traité la commande : la valeur de la photo fait foi.
+            if updated_at.map(|at| at > draft.at).unwrap_or(false) {
+                return false;
+            }
+            // Sécurité : une photo qui porte déjà la valeur demandée confirme
+            // aussi le réglage.
+            let volume_ok = draft
+                .volume
+                .is_none_or(|value| device.volume == Some(value));
+            let muted_ok = draft.muted.is_none_or(|muted| device.muted == muted);
+            !(volume_ok && muted_ok)
+        });
+    }
+
+    /// Prépare la valeur en attente d'un appareil et horodate la demande.
+    fn pending_device(&mut self, device_id: &str) -> &mut DeviceDraft {
+        let now = Instant::now();
+        let draft = self
+            .device_drafts
+            .entry(device_id.to_string())
+            .or_insert(DeviceDraft {
+                volume: None,
+                muted: None,
+                at: now,
+            });
+        draft.at = now;
+        draft
+    }
+
+    /// Changement manuel du volume d'une sortie (curseur du tableau de bord).
+    /// Un réglage de volume ne désactive pas le profil actif : il ne fait pas
+    /// partie des profils.
+    pub(crate) fn on_device_volume_change(&mut self, device_id: &str, percent: u8) {
+        let percent = percent.min(100);
+        self.pending_device(device_id).volume = Some(percent);
+        self.send(Command::SetDeviceVolume {
+            device_id: device_id.to_string(),
+            percent,
+        });
+    }
+
+    /// Coupure ou réactivation du son d'une sortie.
+    pub(crate) fn on_device_mute_toggle(&mut self, device_id: &str, muted: bool) {
+        self.pending_device(device_id).muted = Some(muted);
+        self.send(Command::SetDeviceMuted {
+            device_id: device_id.to_string(),
+            muted,
+        });
     }
 
     /// Enregistre les réglages actuels sous un nouveau nom de profil.
@@ -502,7 +589,7 @@ impl App {
         let (heading, subtitle) = match self.page {
             Page::Dashboard => (
                 "Tableau de bord",
-                "Choisissez la sortie et le micro de chaque application.",
+                "Routage par application et volume de chaque sortie.",
             ),
             Page::Profiles => (
                 "Profils",

@@ -52,6 +52,11 @@ pub const WARN_BORDER: Color32 = Color32::from_rgb(0xF0, 0xD9, 0x9A);
 pub const CHIP_BG: Color32 = Color32::from_rgb(0xF1, 0xF2, 0xF8);
 pub const SERVICE_GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
 
+pub const SLIDER_TRACK: Color32 = Color32::from_rgb(0xE3, 0xE6, 0xF2);
+pub const SLIDER_TRACK_MUTED: Color32 = Color32::from_rgb(0xEC, 0xEE, 0xF5);
+pub const SLIDER_FILL_MUTED: Color32 = Color32::from_rgb(0xB4, 0xBA, 0xD0);
+pub const SLIDER_RING_MUTED: Color32 = Color32::from_rgb(0x9C, 0xA3, 0xBE);
+
 // ---------------------------------------------------------------------------
 // Style global
 // ---------------------------------------------------------------------------
@@ -366,12 +371,161 @@ pub fn combo(
 }
 
 // ---------------------------------------------------------------------------
+// Contrôles de volume
+// ---------------------------------------------------------------------------
+
+/// Curseur de volume (0 à 100 %). Renvoie la nouvelle valeur quand elle change
+/// (clic sur la piste, glissement, ou flèches gauche/droite du clavier quand le
+/// curseur a le focus).
+pub fn volume_slider(
+    ui: &mut Ui,
+    id_salt: &str,
+    width: f32,
+    percent: u8,
+    muted: bool,
+) -> Option<u8> {
+    let (rect, response) = ui
+        .push_id(id_salt, |ui| {
+            ui.allocate_exact_size(vec2(width, 24.0), Sense::click_and_drag())
+        })
+        .inner;
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let percent = percent.min(100);
+    let painter = ui.painter();
+    let pad = 8.0;
+    let track_left = rect.left() + pad;
+    let track_right = (rect.right() - pad).max(track_left + 1.0);
+    let track_w = track_right - track_left;
+    let mid_y = rect.center().y;
+    let track_rect = egui::Rect::from_min_size(pos2(track_left, mid_y - 3.0), vec2(track_w, 6.0));
+    let handle_x = track_left + (percent as f32 / 100.0) * track_w;
+    let interacting = response.is_pointer_button_down_on() || response.dragged();
+    let hovered = response.hovered();
+    let focused = response.has_focus();
+    let track_bg = if muted { SLIDER_TRACK_MUTED } else { SLIDER_TRACK };
+    painter.rect_filled(track_rect, CornerRadius::same(3), track_bg);
+    if percent > 0 {
+        let fill_color = if muted {
+            SLIDER_FILL_MUTED
+        } else if interacting || hovered {
+            ACCENT_HOVER
+        } else {
+            ACCENT
+        };
+        let fill_right = handle_x.clamp(track_left + 3.0, track_right);
+        let fill = egui::Rect::from_min_max(track_rect.min, pos2(fill_right, track_rect.max.y));
+        painter.rect_filled(fill, CornerRadius::same(3), fill_color);
+    }
+    let radius = if interacting || focused {
+        8.0
+    } else if hovered {
+        7.5
+    } else {
+        7.0
+    };
+    let ring = if muted {
+        SLIDER_RING_MUTED
+    } else if interacting || hovered || focused {
+        ACCENT_HOVER
+    } else {
+        ACCENT
+    };
+    painter.circle(
+        pos2(handle_x, mid_y),
+        radius,
+        Color32::WHITE,
+        Stroke::new(2.5, ring),
+    );
+
+    // Valeur demandée par le pointeur (clic rapide compris).
+    if (interacting || response.clicked())
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        let t = ((pos.x - track_left) / track_w).clamp(0.0, 1.0);
+        let next = (t * 100.0).round() as u8;
+        if next != percent {
+            return Some(next);
+        }
+    }
+
+    // Flèches gauche/droite quand le curseur a le focus (après un clic).
+    if focused {
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        let mut delta: i32 = 0;
+        ui.input(|input| {
+            if input.key_pressed(egui::Key::ArrowRight) {
+                delta += 1;
+            }
+            if input.key_pressed(egui::Key::ArrowLeft) {
+                delta -= 1;
+            }
+        });
+        if delta != 0 {
+            return Some((percent as i32 + delta).clamp(0, 100) as u8);
+        }
+    }
+    None
+}
+
+/// Bouton « muet » d'une sortie : un clic coupe ou réactive le son.
+pub fn mute_button(ui: &mut Ui, id_salt: &str, muted: bool) -> bool {
+    let (rect, response) = ui
+        .push_id(id_salt, |ui| {
+            ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click())
+        })
+        .inner;
+    let response = response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(if muted {
+            "Réactiver le son"
+        } else {
+            "Couper le son"
+        });
+    let (bg, border, fg) = if muted {
+        (DANGER_BG, DANGER_BORDER, DANGER)
+    } else if response.hovered() {
+        (SECONDARY.hover, ACCENT_LIGHT, TEXT)
+    } else {
+        (CARD, BORDER_STRONG, TEXT_MUTED)
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        CornerRadius::same(9),
+        bg,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    let inner = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+    paint_icon(
+        painter,
+        inner,
+        if muted {
+            IconKind::SpeakerMuted
+        } else {
+            IconKind::Speaker
+        },
+        fg,
+    );
+    response.clicked()
+}
+
+// ---------------------------------------------------------------------------
 // Icônes vectorielles
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum IconKind {
     Speaker,
+    SpeakerMuted,
     Mic,
     Grid,
     Sliders,
@@ -399,7 +553,7 @@ pub fn paint_icon(painter: &Painter, rect: egui::Rect, kind: IconKind, color: Co
     let stroke_w = (w * 0.09).max(1.3);
 
     match kind {
-        IconKind::Speaker => {
+        IconKind::Speaker | IconKind::SpeakerMuted => {
             let body = egui::Rect::from_min_max(
                 pos2(l + 0.06 * w, t + 0.37 * h),
                 pos2(l + 0.28 * w, t + 0.63 * h),
@@ -412,9 +566,27 @@ pub fn paint_icon(painter: &Painter, rect: egui::Rect, kind: IconKind, color: Co
                 pos2(l + 0.24 * w, t + 0.60 * h),
             ];
             painter.add(Shape::convex_polygon(cone, color, Stroke::NONE));
-            for (radius, span) in [(0.17f32, 0.72f32), (0.32f32, 0.72f32)] {
-                let pts = arc_points(pos2(l + 0.46 * w, cy), radius * w, -span, span, 14);
-                painter.add(Shape::line(pts, Stroke::new(stroke_w, color)));
+            if kind == IconKind::Speaker {
+                for (radius, span) in [(0.17f32, 0.72f32), (0.32f32, 0.72f32)] {
+                    let pts = arc_points(pos2(l + 0.46 * w, cy), radius * w, -span, span, 14);
+                    painter.add(Shape::line(pts, Stroke::new(stroke_w, color)));
+                }
+            } else {
+                let cross = Stroke::new((stroke_w * 1.15).max(1.5), color);
+                painter.line_segment(
+                    [
+                        pos2(l + 0.66 * w, t + 0.34 * h),
+                        pos2(l + 0.94 * w, t + 0.66 * h),
+                    ],
+                    cross,
+                );
+                painter.line_segment(
+                    [
+                        pos2(l + 0.94 * w, t + 0.34 * h),
+                        pos2(l + 0.66 * w, t + 0.66 * h),
+                    ],
+                    cross,
+                );
             }
         }
         IconKind::Mic => {

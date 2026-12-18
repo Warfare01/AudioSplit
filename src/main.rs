@@ -160,7 +160,12 @@ fn run_diagnostic() {
         } else {
             ""
         };
-        println!("  - {}{default_mark}  {}", device.name, device.id);
+        let volume = match device.volume {
+            Some(percent) if device.muted => format!(" · volume {percent} % (muet)"),
+            Some(percent) => format!(" · volume {percent} %"),
+            None => String::new(),
+        };
+        println!("  - {}{default_mark}{volume}  {}", device.name, device.id);
     }
     println!("\nEntrées ({}) :", snapshot.devices.inputs.len());
     for device in &snapshot.devices.inputs {

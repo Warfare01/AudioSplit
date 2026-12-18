@@ -18,6 +18,10 @@ impl App {
             ui.add_space(12.0);
         }
         self.default_devices_card(ui);
+        if !self.snapshot.devices.outputs.is_empty() {
+            ui.add_space(14.0);
+            self.output_volumes_card(ui);
+        }
         ui.add_space(18.0);
         self.apps_section(ui);
         ui.add_space(16.0);
@@ -135,6 +139,84 @@ impl App {
 
         if let Some((flow, id)) = pending {
             self.on_default_device_change(flow, id);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Volume des sorties (casque, écouteurs, haut-parleurs…)
+    // -----------------------------------------------------------------------
+
+    fn output_volumes_card(&mut self, ui: &mut Ui) {
+        let default_output = self.snapshot.devices.default_output.clone();
+        let rows: Vec<VolumeRow> = self
+            .snapshot
+            .devices
+            .outputs
+            .iter()
+            .map(|device| {
+                let draft = self.device_drafts.get(&device.id);
+                VolumeRow {
+                    id: device.id.clone(),
+                    name: device.name.clone(),
+                    percent: draft
+                        .and_then(|d| d.volume)
+                        .or(device.volume)
+                        .unwrap_or(0),
+                    muted: draft.and_then(|d| d.muted).unwrap_or(device.muted),
+                    adjustable: device.volume.is_some(),
+                    is_default: default_output
+                        .as_deref()
+                        .map(|id| id.eq_ignore_ascii_case(&device.id))
+                        .unwrap_or(false),
+                }
+            })
+            .collect();
+
+        let mut volume_change: Option<(String, u8)> = None;
+        let mut mute_toggle: Option<(String, bool)> = None;
+
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                theme::section_title(ui, "Volume des sorties");
+                if rows.len() > 1 {
+                    theme::pill(ui, &rows.len().to_string(), theme::CHIP_BG, theme::TEXT_MUTED);
+                }
+            });
+            theme::muted(
+                ui,
+                "Réglez le volume de chaque appareil de sortie (écouteurs, casque, haut-parleurs). C'est le même réglage que dans Windows.",
+            );
+            ui.add_space(10.0);
+
+            let row_w = ui.available_width();
+            let slider_w = (row_w * 0.28).clamp(120.0, 230.0);
+            // Place réservée : icône (34), bouton muet (32), curseur et
+            // pourcentage (46), plus les espacements automatiques et une marge.
+            let name_w = (row_w - 34.0 - 32.0 - slider_w - 46.0 - 5.0 * 8.0 - 14.0).max(110.0);
+
+            for (index, row) in rows.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(7.0);
+                    let (rect, _) = ui.allocate_exact_size(vec2(row_w, 1.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+                    ui.add_space(7.0);
+                }
+                let (volume, muted) = output_volume_row(ui, row, name_w, slider_w);
+                if let Some(percent) = volume {
+                    volume_change = Some((row.id.clone(), percent));
+                }
+                if let Some(muted) = muted {
+                    mute_toggle = Some((row.id.clone(), muted));
+                }
+            }
+        });
+
+        if let Some((id, percent)) = volume_change {
+            self.on_device_volume_change(&id, percent);
+        }
+        if let Some((id, muted)) = mute_toggle {
+            self.on_device_mute_toggle(&id, muted);
         }
     }
 
@@ -419,6 +501,126 @@ impl App {
             self.page = Page::Help;
         }
     }
+}
+
+/// Données affichées pour une sortie dans la carte « Volume des sorties ».
+struct VolumeRow {
+    id: String,
+    name: String,
+    percent: u8,
+    muted: bool,
+    adjustable: bool,
+    is_default: bool,
+}
+
+/// Affiche une sortie dans la carte « Volume des sorties ». Renvoie le volume
+/// et l'état muet demandés par l'utilisateur, s'il a agi sur cette ligne.
+fn output_volume_row(
+    ui: &mut Ui,
+    row: &VolumeRow,
+    name_w: f32,
+    slider_w: f32,
+) -> (Option<u8>, Option<bool>) {
+    let mut volume = None;
+    let mut muted = None;
+    ui.horizontal(|ui| {
+        let (badge_bg, badge_fg, kind) = if row.muted {
+            (theme::DANGER_BG, theme::DANGER, theme::IconKind::SpeakerMuted)
+        } else {
+            (theme::ACCENT_SOFT, theme::ACCENT, theme::IconKind::Speaker)
+        };
+        theme::icon_badge(ui, 34.0, badge_bg, badge_fg, kind);
+        ui.add_space(2.0);
+        ui.allocate_ui_with_layout(
+            vec2(name_w, 38.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add_space(1.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&row.name)
+                            .size(13.5)
+                            .strong()
+                            .color(theme::TEXT),
+                    )
+                    .truncate(),
+                );
+                if row.is_default {
+                    ui.label(
+                        RichText::new("Sortie par défaut de Windows")
+                            .size(11.0)
+                            .color(theme::ACCENT),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new("Sortie audio")
+                            .size(11.0)
+                            .color(theme::TEXT_FAINT),
+                    );
+                }
+            },
+        );
+        if row.adjustable {
+            if theme::mute_button(ui, &format!("mute-{}", row.id), row.muted) {
+                muted = Some(!row.muted);
+            }
+            if let Some(value) = theme::volume_slider(
+                ui,
+                &format!("volume-{}", row.id),
+                slider_w,
+                row.percent,
+                row.muted,
+            ) {
+                volume = Some(value);
+            }
+        } else {
+            // Appareil sans contrôle de volume : mêmes colonnes, grisées.
+            let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+            let inner = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+            theme::paint_icon(
+                ui.painter(),
+                inner,
+                theme::IconKind::SpeakerMuted,
+                theme::BORDER_STRONG,
+            );
+            ui.allocate_ui_with_layout(
+                vec2(slider_w, 24.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("Volume non réglable sur cet appareil")
+                                .size(12.0)
+                                .color(theme::TEXT_FAINT),
+                        )
+                        .truncate(),
+                    );
+                },
+            );
+        }
+        ui.allocate_ui_with_layout(
+            vec2(46.0, 24.0),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                if row.adjustable {
+                    ui.label(
+                        RichText::new(format!("{} %", row.percent))
+                            .size(13.0)
+                            .strong()
+                            .color(if row.muted {
+                                theme::TEXT_FAINT
+                            } else {
+                                theme::TEXT
+                            }),
+                    );
+                } else {
+                    ui.label(RichText::new("—").size(13.0).color(theme::TEXT_FAINT));
+                }
+            },
+        );
+    });
+    (volume, muted)
 }
 
 // ---------------------------------------------------------------------------

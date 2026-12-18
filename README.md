@@ -40,6 +40,10 @@ casque pour le jeu.
 - **Appareils** : liste des sorties (casque, écouteurs, haut-parleurs…) et des
   entrées (micros) actives, avec choix de la **sortie par défaut** et de
   **l'entrée par défaut** de Windows.
+- **Volume des sorties** : pour chaque sortie active (casque, écouteurs,
+  haut-parleurs…), un curseur de volume (0 à 100 %) et un bouton pour couper le
+  son. C'est le volume général de l'appareil dans Windows ; il reste actif
+  quand AudioSplit est fermé.
 - **Applications** : liste des applications qui jouent ou enregistrent du son
   en ce moment, avec leur **icône** et leur **nom** (extraits de l'exécutable).
 - **Routage de sortie** : pour chaque application, choisir la sortie audio. Le
@@ -200,7 +204,7 @@ Options en ligne de commande :
 | Option | Effet |
 | --- | --- |
 | *(aucune)* | Ouvre l'interface graphique. |
-| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, appareils, applications actives et leurs routages. Ne modifie rien. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, appareils (avec leur volume pour les sorties), applications actives et leurs routages. Ne modifie rien. |
 | `--version` (ou `-V`) | Affiche le numéro de version. |
 
 Astuce : pour lancer AudioSplit au démarrage de Windows, placez un raccourci
@@ -215,18 +219,24 @@ vers `audiosplit.exe` dans le dossier `shell:startup` (touche Windows + R).
 1. **Appareils par défaut de Windows** : choisissez la sortie par défaut (son
    système, jeux, musique) et l'entrée par défaut (micro des appels). Les
    applications sans réglage dédié utilisent ces appareils.
-2. **Applications** : chaque application qui joue ou enregistre du son
+2. **Volume des sorties** : chaque sortie active (casque, écouteurs,
+   haut-parleurs…) a son curseur de volume (0 à 100 %) et son bouton muet
+   (haut-parleur barré). Le réglage est immédiat et identique au volume général
+   de l'appareil dans Windows ; Windows le garde même quand AudioSplit est
+   fermé. Un appareil sans réglage de volume affiche « Volume non réglable sur
+   cet appareil ».
+3. **Applications** : chaque application qui joue ou enregistre du son
    apparaît avec son icône, son nom et deux menus :
    - **Sortie (son)** : « Par défaut (sortie Windows) » ou une sortie précise.
    - **Entrée (micro)** : « Par défaut (micro Windows) » ou un micro précis.
    - Le point bleu signale « Son en cours », le point turquoise « Micro actif ».
    - **« Actualiser »** (ou Ctrl+R) relit immédiatement la liste ; elle se met
      aussi à jour toute seule environ toutes les secondes.
-3. Le choix est appliqué tout de suite. **La plupart des applications
+4. Le choix est appliqué tout de suite. **La plupart des applications
    basculent immédiatement** ; certaines gardent leur flux audio ouvert : si le
    son reste sur l'ancien appareil, mettez la lecture **en pause puis
    relancez-la** (inutile de redémarrer l'application).
-4. Choisir « Par défaut » efface le réglage mémorisé pour cette application :
+5. Choisir « Par défaut » efface le réglage mémorisé pour cette application :
    elle suit de nouveau les appareils par défaut de Windows.
 
 Une application n'apparaît dans la liste que lorsqu'elle a une session audio
@@ -241,7 +251,8 @@ Page **Profils** :
   cliquez sur **Enregistrer le profil** (ou touche Entrée). Le profil mémorise
   la sortie et le micro par défaut de Windows, ainsi que la sortie et le micro
   de chaque application détectée à cet instant. Les applications sans réglage
-  dédié sont enregistrées comme « par défaut ».
+  dédié sont enregistrées comme « par défaut ». Le volume des sorties n'est
+  pas enregistré dans le profil : chaque appareil garde son volume Windows.
 - **Appliquer** : un clic applique le profil. Il devient **actif** (bordure
   violette, pastille « Actif », rappel dans la barre latérale et en haut).
   - Les applications du profil déjà ouvertes sont réglées immédiatement.
@@ -380,6 +391,7 @@ Remarques :
 | Réglage | Emplacement |
 | --- | --- |
 | Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
+| Volume de chaque sortie (curseur et muet) | Mémorisé par **Windows** (volume général de l'appareil, le même que dans le mélangeur de volume). Il reste actif quand AudioSplit est fermé. |
 | Profils et profil actif | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
 
 Le fichier de configuration est créé au premier enregistrement d'un profil.
@@ -427,6 +439,11 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   nécessaire.
 - **Sons système** : les sons de Windows ne sont pas routés par application
   (ils suivent la sortie par défaut).
+- **Volume par application** : le tableau de bord règle le volume de chaque
+  sortie (appareil), pas celui d'une application en particulier. Toutes les
+  applications envoyées vers les mêmes écouteurs partagent ce volume. Pour
+  baisser une seule application, utilisez le mélangeur de volume de Windows
+  (Paramètres > Système > Son > Mélangeur de volume).
 - **Applications protégées** : les applications qui utilisent un flux en mode
   exclusif ou certains sons protégés (DRM) peuvent refuser d'être routés ou de
   changer d'appareil.
@@ -459,7 +476,10 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 | « [Application] : Windows a refusé l'accès à cette application. Elle est peut-être protégée ou lancée par un autre utilisateur. » | Windows a refusé le routage de cette application. | Fermez l'application ou relancez-la sans élévation ; réessayez. |
 | « [Application] : Appareil introuvable : l'appareil de sortie a peut-être été fermé ou débranché. Actualisez la liste, puis réessayez. » (ou « le micro ») | L'appareil choisi n'est plus actif. | Rebranchez l'appareil ou choisissez « Par défaut ». |
 | « [Application] : Windows n'a pas pu appliquer ce réglage (code 0x…). » | Windows a refusé le routage. | Vérifiez l'appareil, relancez la lecture, réessayez. |
-| « Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez. » | L'appareil par défaut choisi a disparu. | Rebranchez-le ou actualisez (Ctrl+R). |
+| « Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez. » | L'appareil choisi (par défaut ou volume) a disparu. | Rebranchez-le ou actualisez (Ctrl+R). |
+| « Ce périphérique de sortie n'offre pas de réglage de volume. » | L'appareil n'expose pas de contrôle de volume. | Utilisez le mélangeur de volume de Windows ou un autre appareil. |
+| « Windows a refusé l'accès au réglage de volume de cet appareil. » | Windows a refusé le réglage. | Vérifiez l'appareil, relancez AudioSplit sans élévation, réessayez. |
+| « Windows n'a pas pu régler le volume de cet appareil (code 0x…). » | Windows a refusé le réglage. | Vérifiez l'appareil, actualisez (Ctrl+R), réessayez. |
 | « Le changement d'appareil par défaut n'est pas disponible sur ce système. » | Interface Windows indisponible. | Mettez Windows à jour. |
 | « Le routage par application demande Windows 11. Mettez Windows à jour… » | Windows 10 ou build trop ancien. | Seuls les appareils par défaut sont modifiables. |
 | « Le routage par application de Windows 11 n'a pas pu être ouvert (code 0x…). » | Interface de routage indisponible. | Mettez Windows à jour ; redémarrez le service audio Windows. |
@@ -537,6 +557,9 @@ Séparation des rôles :
     `eMultimedia`.
   - Appareils par défaut : `IPolicyConfig::SetDefaultEndpoint` (rôles console,
     multimédia, communications).
+  - Volume des sorties : `IAudioEndpointVolume` (WASAPI),
+    `GetMasterVolumeLevelScalar` / `SetMasterVolumeLevelScalar` et
+    `GetMute` / `SetMute`.
   - Le veilleur de profil actif réessaie toutes les 6 secondes les
     applications qui ont échoué (appareil débranché) et ne répète pas les
     messages d'erreur identiques.
@@ -563,7 +586,7 @@ Tests unitaires inclus :
 - `audio::policy_config` : format de l'identifiant d'appareil (sortie et
   entrée) et aller-retour.
 - `audio::engine` : textes d'erreur en français, choix des processus ciblés,
-  mise en forme des noms.
+  mise en forme des noms, conversion du volume en pourcentage.
 
 Diagnostic sans fenêtre ni modification :
 
@@ -580,8 +603,8 @@ Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Routage par application : disponible
 
 Sorties (3) :
-  - Haut-parleurs (Realtek(R) Audio)  {0.0.0.00000000}.{…}
-  - casque Realtek HD Audio 2nd output (Realtek(R) Audio) [par défaut]  {0.0.0.00000000}.{…}
+  - Haut-parleurs (Realtek(R) Audio) · volume 80 %  {0.0.0.00000000}.{…}
+  - casque Realtek HD Audio 2nd output (Realtek(R) Audio) [par défaut] · volume 60 %  {0.0.0.00000000}.{…}
   …
 
 Applications actives (2) :
