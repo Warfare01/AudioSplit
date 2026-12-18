@@ -14,7 +14,7 @@ use windows::core::{GUID, Interface};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AudioSessionState, AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, eConsole,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, eConsole,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, STGM_READ, CoInitializeEx};
@@ -48,6 +48,8 @@ struct AppAccum {
     info: Arc<AppInfo>,
     output_pids: BTreeSet<u32>,
     input_pids: BTreeSet<u32>,
+    volume: Option<u8>,
+    muted: bool,
 }
 
 struct FailureState {
@@ -66,6 +68,9 @@ struct Engine {
     /// Sorties actives (identifiant en minuscules), pour régler leur volume
     /// sans relire toute la liste des appareils.
     output_devices: HashMap<String, IMMDevice>,
+    /// Contrôles de volume des sessions de lecture actives, par application
+    /// (clé en minuscules), pour régler le volume d'une application.
+    app_sessions: HashMap<String, Vec<ISimpleAudioVolume>>,
     state: Snapshot,
 }
 
@@ -113,6 +118,7 @@ impl Engine {
             routing_error,
             app_cache: HashMap::new(),
             output_devices: HashMap::new(),
+            app_sessions: HashMap::new(),
             state: Snapshot::default(),
         })
     }
@@ -135,7 +141,8 @@ impl Engine {
             default_output: default_endpoint_id(&self.enumerator, Flow::Output),
             default_input: default_endpoint_id(&self.enumerator, Flow::Input),
         };
-        let apps = self.collect_apps(&outputs, &inputs);
+        let (apps, sessions) = self.collect_apps(&outputs, &inputs);
+        self.app_sessions = sessions;
         self.output_devices = outputs
             .iter()
             .map(|found| (found.info.id.to_lowercase(), found.device.clone()))
@@ -177,8 +184,13 @@ impl Engine {
         Some(info)
     }
 
-    fn collect_apps(&mut self, outputs: &[FoundDevice], inputs: &[FoundDevice]) -> Vec<AppAudio> {
+    fn collect_apps(
+        &mut self,
+        outputs: &[FoundDevice],
+        inputs: &[FoundDevice],
+    ) -> (Vec<AppAudio>, HashMap<String, Vec<ISimpleAudioVolume>>) {
         let mut acc: BTreeMap<String, AppAccum> = BTreeMap::new();
+        let mut app_sessions: HashMap<String, Vec<ISimpleAudioVolume>> = HashMap::new();
         let own_pid = std::process::id();
 
         for (flow, devices) in [(Flow::Output, outputs), (Flow::Input, inputs)] {
@@ -217,14 +229,32 @@ impl Engine {
                     let Some(info) = self.info_for_pid(pid) else {
                         continue;
                     };
-                    let entry = acc.entry(info.key.clone()).or_insert_with(|| AppAccum {
+                    let app_key = info.key.clone();
+                    let entry = acc.entry(app_key.clone()).or_insert_with(|| AppAccum {
                         info,
                         output_pids: BTreeSet::new(),
                         input_pids: BTreeSet::new(),
+                        volume: None,
+                        muted: false,
                     });
                     match flow {
                         Flow::Output => {
                             entry.output_pids.insert(pid);
+                            // Volume et muet de l'application : ceux de sa
+                            // première session de lecture active.
+                            if let Ok(simple) = control.cast::<ISimpleAudioVolume>() {
+                                if entry.volume.is_none()
+                                    && let Ok(scalar) = (unsafe { simple.GetMasterVolume() })
+                                {
+                                    entry.volume = Some(scalar_to_percent(scalar));
+                                    entry.muted = unsafe { simple.GetMute() }
+                                        .map(|value| value.as_bool())
+                                        .unwrap_or(false);
+                                }
+                                if entry.volume.is_some() {
+                                    app_sessions.entry(app_key).or_default().push(simple);
+                                }
+                            }
                         }
                         Flow::Input => {
                             entry.input_pids.insert(pid);
@@ -254,6 +284,8 @@ impl Engine {
                     input_pids,
                     output_route,
                     input_route,
+                    volume: a.volume,
+                    muted: a.muted,
                 }
             })
             .collect();
@@ -264,7 +296,7 @@ impl Engine {
                 .cmp(&b.info.name.to_lowercase())
                 .then_with(|| a.info.key.cmp(&b.info.key))
         });
-        apps
+        (apps, app_sessions)
     }
 
     /// Applique un appareil (ou le retour au défaut) aux processus donnés.
@@ -366,6 +398,76 @@ impl Engine {
             device.muted = muted;
         }
     }
+
+    /// Règle le volume d'une application (0 à 100). Renvoie le pourcentage
+    /// appliqué.
+    fn set_app_volume(&self, key: &str, percent: u8) -> Result<u8, String> {
+        let controls = self.app_volume_controls(key)?;
+        let percent = percent.min(100);
+        let scalar = percent_to_scalar(percent);
+        let mut applied = None;
+        for control in controls {
+            unsafe { control.SetMasterVolume(scalar, ptr::null()) }
+                .map_err(|error| app_volume_error_text(error.code()))?;
+            if applied.is_none() {
+                applied = Some(
+                    unsafe { control.GetMasterVolume() }
+                        .map(scalar_to_percent)
+                        .unwrap_or(percent),
+                );
+            }
+        }
+        Ok(applied.unwrap_or(percent))
+    }
+
+    /// Coupe (`true`) ou réactive (`false`) le son d'une application. Renvoie
+    /// l'état appliqué.
+    fn set_app_muted(&self, key: &str, muted: bool) -> Result<bool, String> {
+        let controls = self.app_volume_controls(key)?;
+        let mut applied = None;
+        for control in controls {
+            unsafe { control.SetMute(muted, ptr::null()) }
+                .map_err(|error| app_volume_error_text(error.code()))?;
+            if applied.is_none() {
+                applied = Some(
+                    unsafe { control.GetMute() }
+                        .map(|value| value.as_bool())
+                        .unwrap_or(muted),
+                );
+            }
+        }
+        Ok(applied.unwrap_or(muted))
+    }
+
+    /// Sessions de lecture actives d'une application, pour régler son volume.
+    fn app_volume_controls(&self, key: &str) -> Result<&[ISimpleAudioVolume], String> {
+        match self.app_sessions.get(&key.to_lowercase()) {
+            Some(controls) if !controls.is_empty() => Ok(controls),
+            _ => Err(
+                "Cette application n'a pas de lecture en cours à régler. Lancez une lecture, puis réessayez."
+                    .to_string(),
+            ),
+        }
+    }
+
+    /// Met à jour le volume connu d'une application dans la photo courante,
+    /// sans attendre le prochain rafraîchissement complet.
+    fn update_app_volume(&mut self, key: &str, volume: Option<u8>, muted: Option<bool>) {
+        let Some(app) = self
+            .state
+            .apps
+            .iter_mut()
+            .find(|app| app.info.key.eq_ignore_ascii_case(key))
+        else {
+            return;
+        };
+        if let Some(volume) = volume {
+            app.volume = Some(volume);
+        }
+        if let Some(muted) = muted {
+            app.muted = muted;
+        }
+    }
 }
 
 /// Applique un routage de profil à une application. Renvoie la description des
@@ -464,6 +566,50 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                         }
                         Err(error) => {
                             emit(WorkerMessage::Notice(Notice::error(error)));
+                            dirty = true;
+                        }
+                    }
+                }
+                Command::SetAppVolume { key, percent } => {
+                    let Some(app) = engine.find_app(&key) else {
+                        emit(WorkerMessage::Notice(Notice::error(
+                            "Application introuvable : elle a peut-être été fermée. La liste va s'actualiser.",
+                        )));
+                        dirty = true;
+                        continue;
+                    };
+                    match engine.set_app_volume(&key, percent) {
+                        Ok(applied) => {
+                            engine.update_app_volume(&key, Some(applied), None);
+                            changed = true;
+                        }
+                        Err(error) => {
+                            emit(WorkerMessage::Notice(Notice::error(format!(
+                                "{} : {error}",
+                                app.info.name
+                            ))));
+                            dirty = true;
+                        }
+                    }
+                }
+                Command::SetAppMuted { key, muted } => {
+                    let Some(app) = engine.find_app(&key) else {
+                        emit(WorkerMessage::Notice(Notice::error(
+                            "Application introuvable : elle a peut-être été fermée. La liste va s'actualiser.",
+                        )));
+                        dirty = true;
+                        continue;
+                    };
+                    match engine.set_app_muted(&key, muted) {
+                        Ok(applied) => {
+                            engine.update_app_volume(&key, None, Some(applied));
+                            changed = true;
+                        }
+                        Err(error) => {
+                            emit(WorkerMessage::Notice(Notice::error(format!(
+                                "{} : {error}",
+                                app.info.name
+                            ))));
                             dirty = true;
                         }
                     }
@@ -811,6 +957,20 @@ fn volume_error_text(hr: windows::core::HRESULT) -> String {
     }
 }
 
+/// Message d'erreur lisible pour un `HRESULT` renvoyé par Windows lors d'un
+/// réglage de volume d'application.
+fn app_volume_error_text(hr: windows::core::HRESULT) -> String {
+    let code = hr.0 as u32;
+    match code {
+        0x8007_0005 => "Windows a refusé le réglage du volume de cette application.".to_string(),
+        0x8007_0002 | 0x8007_0490 => {
+            "Application introuvable : elle a peut-être été fermée. La liste va s'actualiser."
+                .to_string()
+        }
+        _ => format!("Windows n'a pas pu régler le volume de cette application (code 0x{code:08X})."),
+    }
+}
+
 /// Met une majuscule à la première lettre d'un nom de fichier sans description
 /// (« vlc » → « Vlc »).
 fn capitalize(stem: &str) -> String {
@@ -856,6 +1016,8 @@ mod tests {
             input_pids: vec![],
             output_route: None,
             input_route: None,
+            volume: None,
+            muted: false,
         };
         assert_eq!(app.pids_for(Flow::Output), vec![10]);
         assert_eq!(app.pids_for(Flow::Input), vec![10]);
@@ -873,6 +1035,16 @@ mod tests {
         assert_eq!(percent_to_scalar(0), 0.0);
         assert_eq!(percent_to_scalar(50), 0.5);
         assert_eq!(percent_to_scalar(150), 1.0);
+    }
+
+    #[test]
+    fn app_volume_error_text_is_french() {
+        let denied = app_volume_error_text(windows::core::HRESULT(0x8007_0005u32 as i32));
+        assert!(denied.contains("refusé"));
+        let gone = app_volume_error_text(windows::core::HRESULT(0x8007_0490u32 as i32));
+        assert!(gone.contains("Application introuvable"));
+        let other = app_volume_error_text(windows::core::HRESULT(0x8000_4005u32 as i32));
+        assert!(other.contains("0x80004005"));
     }
 
     #[test]

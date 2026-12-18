@@ -319,6 +319,8 @@ impl App {
         ui.add_space(4.0);
 
         let mut change: Option<(String, Flow, Option<String>)> = None;
+        let mut app_volume: Option<(String, u8)> = None;
+        let mut app_mute: Option<(String, bool)> = None;
         for app in &apps {
             Frame::NONE
                 .fill(theme::CARD)
@@ -407,12 +409,65 @@ impl App {
                             }
                         });
                     });
+
+                    // Volume de l'application (curseur 0 à 100 % et muet).
+                    let (volume, muted) = self.app_volume_state(app);
+                    if let Some(percent) = volume {
+                        ui.add_space(6.0);
+                        let row_w = ui.available_width();
+                        let spacing = ui.spacing().item_spacing.x;
+                        let slider_w = (row_w - 32.0 - 46.0 - 2.0 * spacing).max(120.0);
+                        ui.horizontal(|ui| {
+                            if theme::mute_button(ui, &format!("app-mute-{}", app.info.key), muted)
+                            {
+                                app_mute = Some((app.info.key.clone(), !muted));
+                            }
+                            if let Some(value) = theme::volume_slider(
+                                ui,
+                                &format!("volume-app-{}", app.info.key),
+                                slider_w,
+                                percent,
+                                muted,
+                            ) {
+                                app_volume = Some((app.info.key.clone(), value));
+                            }
+                            ui.allocate_ui_with_layout(
+                                vec2(46.0, 24.0),
+                                Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(format!("{} %", percent))
+                                            .size(13.0)
+                                            .strong()
+                                            .color(if muted {
+                                                theme::TEXT_FAINT
+                                            } else {
+                                                theme::TEXT
+                                            }),
+                                    );
+                                },
+                            );
+                        });
+                    } else {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Volume réglable quand l'application joue du son.")
+                                .size(11.5)
+                                .color(theme::TEXT_FAINT),
+                        );
+                    }
                 });
             ui.add_space(2.0);
         }
 
         if let Some((key, flow, device)) = change {
             self.on_app_route_change(&key, flow, device);
+        }
+        if let Some((key, percent)) = app_volume {
+            self.on_app_volume_change(&key, percent);
+        }
+        if let Some((key, muted)) = app_mute {
+            self.on_app_mute_toggle(&key, muted);
         }
     }
 

@@ -212,23 +212,7 @@ impl App {
             ui.horizontal(|ui| {
                 let button_w = 190.0;
                 let edit_w = (ui.available_width() - button_w - 10.0).max(220.0);
-                let response = ui.add(
-                    egui::TextEdit::singleline(&mut self.profile_name_input)
-                        .hint_text("Nom du profil, ex. « Jeu + navigateur »")
-                        .desired_width(edit_w)
-                        .font(FontId::new(14.0, FontFamily::Proportional))
-                        .text_color(theme::TEXT)
-                        .frame(
-                            // La marge interne est portée par le cadre : quand un
-                            // cadre personnalisé est fourni, `.margin()` est ignoré.
-                            Frame::NONE
-                                .fill(theme::CARD)
-                                .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
-                                .corner_radius(9)
-                                .inner_margin(Margin::symmetric(12, 9)),
-                        ),
-                );
-                if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if profile_name_field(ui, &mut self.profile_name_input, edit_w) {
                     save_clicked = true;
                 }
                 if theme::button_sized(
@@ -292,6 +276,28 @@ impl App {
             self.page = Page::Dashboard;
         }
     }
+}
+
+/// Champ de saisie du nom d'un profil (partagé avec le panneau rapide).
+/// Renvoie vrai quand l'utilisateur appuie sur Entrée dans le champ.
+pub(crate) fn profile_name_field(ui: &mut Ui, input: &mut String, width: f32) -> bool {
+    let response = ui.add(
+        egui::TextEdit::singleline(input)
+            .hint_text("Nom du profil, ex. « Jeu + navigateur »")
+            .desired_width(width)
+            .font(FontId::new(14.0, FontFamily::Proportional))
+            .text_color(theme::TEXT)
+            .frame(
+                // La marge interne est portée par le cadre : quand un cadre
+                // personnalisé est fourni, `.margin()` est ignoré.
+                Frame::NONE
+                    .fill(theme::CARD)
+                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .corner_radius(9)
+                    .inner_margin(Margin::symmetric(12, 9)),
+            ),
+    );
+    response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
 fn route_missing(devices: &Devices, flow: Flow, route: Option<&str>) -> bool {

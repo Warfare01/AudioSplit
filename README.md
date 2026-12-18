@@ -2,8 +2,9 @@
 
 AudioSplit est une application de bureau Windows (Rust, interface native
 `eframe` / `egui`, icône de zone de notification `tray-icon`) qui envoie le son
-et le micro de **chaque application** vers l'appareil de votre choix, et
-mémorise vos combinaisons dans des **profils**.
+et le micro de **chaque application** vers l'appareil de votre choix, règle le
+**volume de chaque application** et de chaque sortie, et mémorise vos
+combinaisons dans des **profils**.
 
 Exemple : le navigateur sur les écouteurs, le jeu sur le casque, et le micro du
 casque pour le jeu.
@@ -44,6 +45,10 @@ casque pour le jeu.
   haut-parleurs…), un curseur de volume (0 à 100 %) et un bouton pour couper le
   son. C'est le volume général de l'appareil dans Windows ; il reste actif
   quand AudioSplit est fermé.
+- **Volume des applications** : pour chaque application qui joue du son, un
+  curseur de volume (0 à 100 %) et un bouton muet, dans le tableau de bord et
+  dans le panneau rapide. C'est le même réglage que le volume par application
+  du mélangeur de volume de Windows 11.
 - **Applications** : liste des applications qui jouent ou enregistrent du son
   en ce moment, avec leur **icône** et leur **nom** (extraits de l'exécutable).
 - **Routage de sortie** : pour chaque application, choisir la sortie audio. Le
@@ -59,7 +64,8 @@ casque pour le jeu.
   toujours au premier plan, s'affiche et se masque avec le raccourci clavier
   global **Ctrl + Num 9 + Num 8** (pavé numérique) ou le bouton « Panneau
   rapide ». On y règle le volume des sorties, les appareils par défaut, le
-  routage des applications, les profils et le raccourci lui-même.
+  routage et le volume de chaque application, les profils (enregistrer,
+  appliquer, supprimer) et le raccourci lui-même.
 - **Tableau de bord** : une seule fenêtre, chaque application avec ses deux
   menus (sortie et entrée), une page Profils et une page Aide.
 - **Zone de notification** : fermer la fenêtre ne quitte pas l'application ;
@@ -87,17 +93,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-1.0.0-setup.exe` se trouve :
+L'installateur `AudioSplit-2.0.0-setup.exe` se trouve :
 
+- dans les **fichiers joints (assets)** de la version 2.0 sur la page des
+  versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-1.0.0-setup.exe>) ;
-- dans la page des versions publiées (Releases) de GitHub ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.0.0-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-1.0.0-setup.exe`.
+1. Lancez `AudioSplit-2.0.0-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -132,7 +139,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-1.0.0-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.0.0-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -182,7 +189,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-1.0.0-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.0.0-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -209,7 +216,7 @@ Options en ligne de commande :
 | Option | Effet |
 | --- | --- |
 | *(aucune)* | Ouvre l'interface graphique. |
-| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, appareils (avec leur volume pour les sorties), applications actives et leurs routages. Ne modifie rien. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, appareils (avec leur volume pour les sorties), applications actives, leurs routages et leur volume. Ne modifie rien. |
 | `--version` (ou `-V`) | Affiche le numéro de version. |
 
 Astuce : pour lancer AudioSplit au démarrage de Windows, placez un raccourci
@@ -231,9 +238,14 @@ vers `audiosplit.exe` dans le dossier `shell:startup` (touche Windows + R).
    fermé. Un appareil sans réglage de volume affiche « Volume non réglable sur
    cet appareil ».
 3. **Applications** : chaque application qui joue ou enregistre du son
-   apparaît avec son icône, son nom et deux menus :
+   apparaît avec son icône, son nom, deux menus et son volume :
    - **Sortie (son)** : « Par défaut (sortie Windows) » ou une sortie précise.
    - **Entrée (micro)** : « Par défaut (micro Windows) » ou un micro précis.
+   - **Volume de l'application** : curseur 0 à 100 % et bouton muet, sous le
+     nom de l'application (pour celles qui jouent du son). C'est le volume de
+     cette application dans Windows : les autres applications ne changent pas.
+     Une application qui ne fait qu'enregistrer affiche « Volume réglable
+     quand l'application joue du son ».
    - Le point bleu signale « Son en cours », le point turquoise « Micro actif ».
    - **« Actualiser »** (ou Ctrl+R) relit immédiatement la liste ; elle se met
      aussi à jour toute seule environ toutes les secondes.
@@ -259,9 +271,10 @@ apparaître.
   zone de notification. Il n'empêche aucune touche d'arriver aux autres
   applications. Il n'agit que tant qu'AudioSplit est lancé.
 - Le panneau contient : **Volume des sorties** (curseur et muet), **Raccourci
-  du panneau**, **Appareils par défaut**, **Applications** (sortie et micro),
-  **Profils** (Appliquer, Réappliquer, Désactiver) et le bouton **« Ouvrir
-  AudioSplit »**. La croix **✕** ferme le panneau.
+  du panneau**, **Appareils par défaut**, **Applications** (sortie, micro et
+  volume de chaque application), **Profils** (enregistrer, appliquer,
+  réappliquer, supprimer, désactiver) et le bouton **« Ouvrir AudioSplit »**.
+  La croix **✕** ferme le panneau.
 - **Changer le raccourci** : carte « Raccourci du panneau », bouton
   **Changer** ; maintenez les touches du nouveau raccourci (par exemple
   Ctrl + Alt + P) puis relâchez-les. **Échap** ou **Annuler** annule.
@@ -274,14 +287,15 @@ apparaître.
 
 ### Profils
 
-Page **Profils** :
+Page **Profils** (ou carte **Profils** du panneau rapide) :
 
 - **Enregistrer** : saisissez un nom (par exemple « Jeu + navigateur ») puis
   cliquez sur **Enregistrer le profil** (ou touche Entrée). Le profil mémorise
   la sortie et le micro par défaut de Windows, ainsi que la sortie et le micro
   de chaque application détectée à cet instant. Les applications sans réglage
-  dédié sont enregistrées comme « par défaut ». Le volume des sorties n'est
-  pas enregistré dans le profil : chaque appareil garde son volume Windows.
+  dédié sont enregistrées comme « par défaut ». Les volumes (sorties et
+  applications) ne sont pas enregistrés dans le profil : chaque appareil et
+  chaque application gardent leur volume Windows.
 - **Appliquer** : un clic applique le profil. Il devient **actif** (bordure
   violette, pastille « Actif », rappel dans la barre latérale et en haut).
   - Les applications du profil déjà ouvertes sont réglées immédiatement.
@@ -424,6 +438,7 @@ Remarques :
 | --- | --- |
 | Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
 | Volume de chaque sortie (curseur et muet) | Mémorisé par **Windows** (volume général de l'appareil, le même que dans le mélangeur de volume). Il reste actif quand AudioSplit est fermé. |
+| Volume de chaque application (curseur et muet) | Réglé sur les sessions de lecture en cours via **Windows** (même réglage que le mélangeur de volume par application). Il n'est pas enregistré dans les profils. |
 | Profils, profil actif et raccourci du panneau rapide | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
 
 Le fichier de configuration est créé au premier enregistrement d'un profil ou
@@ -475,11 +490,12 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   nécessaire.
 - **Sons système** : les sons de Windows ne sont pas routés par application
   (ils suivent la sortie par défaut).
-- **Volume par application** : le tableau de bord règle le volume de chaque
-  sortie (appareil), pas celui d'une application en particulier. Toutes les
-  applications envoyées vers les mêmes écouteurs partagent ce volume. Pour
-  baisser une seule application, utilisez le mélangeur de volume de Windows
-  (Paramètres > Système > Son > Mélangeur de volume).
+- **Volume par application** : le curseur règle le volume de l'application
+  dans Windows pour ses lectures en cours (même réglage que le mélangeur de
+  volume par application). Une application sans lecture en cours n'a pas de
+  curseur ; le volume d'un micro (entrée) n'est pas réglable. Les volumes ne
+  sont pas enregistrés dans les profils. Toutes les applications envoyées vers
+  la même sortie partagent le volume de cette sortie.
 - **Applications protégées** : les applications qui utilisent un flux en mode
   exclusif ou certains sons protégés (DRM) peuvent refuser d'être routés ou de
   changer d'appareil.
@@ -518,6 +534,8 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 | « [Application] : Windows n'a pas pu appliquer ce réglage (code 0x…). » | Windows a refusé le routage. | Vérifiez l'appareil, relancez la lecture, réessayez. |
 | « Appareil introuvable : il a peut-être été débranché. Actualisez la liste, puis réessayez. » | L'appareil choisi (par défaut ou volume) a disparu. | Rebranchez-le ou actualisez (Ctrl+R). |
 | « Ce périphérique de sortie n'offre pas de réglage de volume. » | L'appareil n'expose pas de contrôle de volume. | Utilisez le mélangeur de volume de Windows ou un autre appareil. |
+| « [Application] : Cette application n'a pas de lecture en cours à régler. Lancez une lecture, puis réessayez. » | L'application n'a plus de session de lecture active. | Lancez une lecture, puis réessayez. |
+| « [Application] : Windows a refusé le réglage du volume de cette application. » / « Windows n'a pas pu régler le volume de cette application (code 0x…). » | Windows a refusé le réglage du volume de l'application. | Relancez la lecture ou l'application, puis réessayez. |
 | « Windows a refusé l'accès au réglage de volume de cet appareil. » | Windows a refusé le réglage. | Vérifiez l'appareil, relancez AudioSplit sans élévation, réessayez. |
 | « Windows n'a pas pu régler le volume de cet appareil (code 0x…). » | Windows a refusé le réglage. | Vérifiez l'appareil, actualisez (Ctrl+R), réessayez. |
 | « Le changement d'appareil par défaut n'est pas disponible sur ce système. » | Interface Windows indisponible. | Mettez Windows à jour. |
@@ -552,7 +570,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-1.0.0-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.0.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -605,6 +623,9 @@ Séparation des rôles :
   - Volume des sorties : `IAudioEndpointVolume` (WASAPI),
     `GetMasterVolumeLevelScalar` / `SetMasterVolumeLevelScalar` et
     `GetMute` / `SetMute`.
+  - Volume des applications : `ISimpleAudioVolume` (WASAPI) sur les sessions
+    de lecture actives, `GetMasterVolume` / `SetMasterVolume` et
+    `GetMute` / `SetMute`.
   - Le veilleur de profil actif réessaie toutes les 6 secondes les
     applications qui ont échoué (appareil débranché) et ne répète pas les
     messages d'erreur identiques.
@@ -642,8 +663,9 @@ Tests unitaires inclus :
   fichier invalide mis de côté, profil actif incohérent.
 - `audio::policy_config` : format de l'identifiant d'appareil (sortie et
   entrée) et aller-retour.
-- `audio::engine` : textes d'erreur en français, choix des processus ciblés,
-  mise en forme des noms, conversion du volume en pourcentage.
+- `audio::engine` : textes d'erreur en français (routage et volumes),
+  choix des processus ciblés, mise en forme des noms, conversion du volume en
+  pourcentage.
 - `config.rs` : le raccourci `panel_shortcut` est enregistré et un texte
   invalide revient au raccourci par défaut.
 - `hotkey.rs` : validation, formatage, analyse et libellés des raccourcis ;
@@ -659,7 +681,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 1.0.0 — diagnostic
+AudioSplit 2.0.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8
@@ -671,8 +693,8 @@ Sorties (3) :
   …
 
 Applications actives (2) :
-  - Brave Browser (brave.exe) [son] — sortie : par défaut · micro : par défaut · pids sortie [14456] / entrée []
-  - Windows PowerShell (powershell.exe) [son] — sortie : Haut-parleurs (Realtek(R) Audio) · micro : par défaut · pids sortie [17112] / entrée []
+  - Brave Browser (brave.exe) [son] — sortie : par défaut · micro : par défaut · volume 100 % · pids sortie [14456] / entrée []
+  - Windows PowerShell (powershell.exe) [son] — sortie : Haut-parleurs (Realtek(R) Audio) · micro : par défaut · volume 80 % · pids sortie [17112] / entrée []
 ```
 
 ---

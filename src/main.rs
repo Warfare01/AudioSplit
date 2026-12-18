@@ -216,13 +216,19 @@ fn run_diagnostic() {
                 None => format!("introuvable ({id})"),
             },
         };
+        let volume = match app.volume {
+            Some(percent) if app.muted => format!("volume {percent} % (muet)"),
+            Some(percent) => format!("volume {percent} %"),
+            None => "volume non réglable".to_string(),
+        };
         println!(
-            "  - {} ({}) [{}] — sortie : {} · micro : {} · pids sortie {:?} / entrée {:?}",
+            "  - {} ({}) [{}] — sortie : {} · micro : {} · {} · pids sortie {:?} / entrée {:?}",
             app.info.name,
             app.info.exe,
             flags.join(" + "),
             route_label(Flow::Output, app.output_route.as_deref()),
             route_label(Flow::Input, app.input_route.as_deref()),
+            volume,
             app.output_pids,
             app.input_pids
         );

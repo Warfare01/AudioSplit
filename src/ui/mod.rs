@@ -17,7 +17,7 @@ use egui::{
 };
 
 use crate::audio::{
-    Command, Flow, Notice, NoticeLevel, RouteWant, Snapshot, Worker, WorkerMessage,
+    AppAudio, Command, Flow, Notice, NoticeLevel, RouteWant, Snapshot, Worker, WorkerMessage,
 };
 use crate::config::{Config, Profile, ProfileApp};
 use crate::hotkey::{HotkeyEvent, Hotkeys, Shortcut};
@@ -60,6 +60,15 @@ pub(crate) struct DeviceDraft {
     pub at: Instant,
 }
 
+/// Volume ou état muet d'une application choisi à la main, affiché en
+/// attendant que le fil audio confirme le réglage.
+#[derive(Clone, Copy)]
+pub(crate) struct AppVolumeDraft {
+    pub volume: Option<u8>,
+    pub muted: Option<bool>,
+    pub at: Instant,
+}
+
 /// État complet de l'interface.
 pub struct App {
     pub(crate) worker_tx: Sender<Command>,
@@ -74,6 +83,7 @@ pub struct App {
     pub(crate) confirm_delete: Option<String>,
     pub(crate) config_path: String,
     pub(crate) device_drafts: HashMap<String, DeviceDraft>,
+    pub(crate) app_drafts: HashMap<String, AppVolumeDraft>,
     /// Raccourci clavier global (absent si Windows a refusé le crochet clavier).
     pub(crate) hotkeys: Option<Hotkeys>,
     /// Vrai quand le panneau rapide de droite doit être affiché.
@@ -118,6 +128,7 @@ impl App {
             confirm_delete: None,
             config_path: Config::path().display().to_string(),
             device_drafts: HashMap::new(),
+            app_drafts: HashMap::new(),
             hotkeys,
             panel_visible: false,
             shortcut_capture: false,
@@ -199,6 +210,7 @@ impl App {
                 WorkerMessage::Snapshot(snapshot) => {
                     self.snapshot = snapshot;
                     self.prune_device_drafts();
+                    self.prune_app_drafts();
                     self.ensure_app_textures(ctx);
                 }
                 WorkerMessage::Notice(notice) => self.push_toast(notice),
@@ -318,6 +330,79 @@ impl App {
         self.pending_device(device_id).muted = Some(muted);
         self.send(Command::SetDeviceMuted {
             device_id: device_id.to_string(),
+            muted,
+        });
+    }
+
+    /// Retire les valeurs en attente d'une application quand le fil audio a
+    /// traité la commande, quand la photo les confirme déjà, ou après un délai
+    /// de sécurité.
+    fn prune_app_drafts(&mut self) {
+        let now = Instant::now();
+        let updated_at = self.snapshot.updated_at;
+        let apps = &self.snapshot.apps;
+        self.app_drafts.retain(|key, draft| {
+            if now.duration_since(draft.at) > Duration::from_millis(1500) {
+                return false;
+            }
+            let Some(app) = apps
+                .iter()
+                .find(|app| app.info.key.eq_ignore_ascii_case(key))
+            else {
+                return false;
+            };
+            if updated_at.map(|at| at > draft.at).unwrap_or(false) {
+                return false;
+            }
+            let volume_ok = draft
+                .volume
+                .is_none_or(|value| app.volume == Some(value));
+            let muted_ok = draft.muted.is_none_or(|muted| app.muted == muted);
+            !(volume_ok && muted_ok)
+        });
+    }
+
+    /// Prépare la valeur en attente d'une application et horodate la demande.
+    fn pending_app(&mut self, key: &str) -> &mut AppVolumeDraft {
+        let now = Instant::now();
+        let draft = self
+            .app_drafts
+            .entry(key.to_string())
+            .or_insert(AppVolumeDraft {
+                volume: None,
+                muted: None,
+                at: now,
+            });
+        draft.at = now;
+        draft
+    }
+
+    /// Volume et état muet affichés pour une application : la valeur en attente
+    /// (choisie à la main) est prioritaire sur la photo du fil audio.
+    pub(crate) fn app_volume_state(&self, app: &AppAudio) -> (Option<u8>, bool) {
+        let draft = self.app_drafts.get(&app.info.key);
+        let volume = draft.and_then(|d| d.volume).or(app.volume);
+        let muted = draft.and_then(|d| d.muted).unwrap_or(app.muted);
+        (volume, muted)
+    }
+
+    /// Changement manuel du volume d'une application (curseur du tableau de
+    /// bord ou du panneau rapide). Comme le volume des sorties, il ne fait pas
+    /// partie des profils et ne désactive pas le profil actif.
+    pub(crate) fn on_app_volume_change(&mut self, key: &str, percent: u8) {
+        let percent = percent.min(100);
+        self.pending_app(key).volume = Some(percent);
+        self.send(Command::SetAppVolume {
+            key: key.to_string(),
+            percent,
+        });
+    }
+
+    /// Coupure ou réactivation du son d'une application.
+    pub(crate) fn on_app_mute_toggle(&mut self, key: &str, muted: bool) {
+        self.pending_app(key).muted = Some(muted);
+        self.send(Command::SetAppMuted {
+            key: key.to_string(),
             muted,
         });
     }

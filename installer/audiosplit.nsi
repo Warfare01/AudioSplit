@@ -15,7 +15,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !define APP_NAME "AudioSplit"
-!define APP_VERSION "1.0.0"
+!define APP_VERSION "2.0.0"
 !define APP_PUBLISHER "Warfare01"
 !define APP_EXE "audiosplit.exe"
 !define APP_URL "https://github.com/Warfare01/AudioSplit"
@@ -31,7 +31,7 @@ SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "1.0.0.0"
+VIProductVersion "2.0.0.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "Installateur d'AudioSplit"
 VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
@@ -50,7 +50,7 @@ VIAddVersionKey "OriginalFilename" "AudioSplit-${APP_VERSION}-setup.exe"
 !define MUI_ABORTWARNING_TEXT "Voulez-vous vraiment annuler l'installation d'AudioSplit ?"
 
 !define MUI_WELCOMEPAGE_TITLE "Bienvenue dans l'installation d'AudioSplit ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Cet assistant va installer AudioSplit sur votre ordinateur.$\r$\n$\r$\nAudioSplit envoie le son et le micro de chaque application Windows 11 vers l'appareil audio de votre choix, et mémorise vos combinaisons dans des profils.$\r$\n$\r$\nVous pourrez choisir le dossier d'installation à l'étape suivante. Aucun droit administrateur n'est nécessaire.$\r$\n$\r$\nCliquez sur Suivant pour continuer."
+!define MUI_WELCOMEPAGE_TEXT "Cet assistant va installer AudioSplit sur votre ordinateur.$\r$\n$\r$\nAudioSplit envoie le son et le micro de chaque application Windows 11 vers l'appareil audio de votre choix, règle le volume de chaque application et mémorise vos combinaisons dans des profils.$\r$\n$\r$\nVous pourrez choisir le dossier d'installation à l'étape suivante. Aucun droit administrateur n'est nécessaire.$\r$\n$\r$\nCliquez sur Suivant pour continuer."
 
 !insertmacro MUI_PAGE_WELCOME
 

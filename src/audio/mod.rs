@@ -109,6 +109,11 @@ pub struct AppAudio {
     /// Micro mémorisé par Windows pour cette application (`None` = suit
     /// l'entrée par défaut de Windows).
     pub input_route: Option<String>,
+    /// Volume de lecture de l'application (0 à 100). `None` si l'application
+    /// n'a pas de session de lecture réglable pour le moment.
+    pub volume: Option<u8>,
+    /// Vrai si le son de l'application est coupé (muet).
+    pub muted: bool,
 }
 
 impl AppAudio {
@@ -222,6 +227,10 @@ pub enum Command {
     SetDeviceVolume { device_id: String, percent: u8 },
     /// Couper (`true`) ou réactiver (`false`) le son d'une sortie.
     SetDeviceMuted { device_id: String, muted: bool },
+    /// Régler le volume d'une application (0 à 100).
+    SetAppVolume { key: String, percent: u8 },
+    /// Couper (`true`) ou réactiver (`false`) le son d'une application.
+    SetAppMuted { key: String, muted: bool },
     /// Activer un profil (le fil applique ses routages aux applications qui
     /// démarrent) ou le désactiver (`wants = None`).
     SetProfileWants {

@@ -2,8 +2,8 @@
 //! bord droit de l'écran principal. Elle s'ouvre et se ferme avec le raccourci
 //! clavier global (Ctrl + Num 9 + Num 8 par défaut) ou avec le bouton
 //! « Panneau rapide » de la fenêtre principale. On y règle le volume des
-//! sorties, les appareils par défaut, le routage des applications, les profils
-//! et le raccourci lui-même.
+//! sorties, les appareils par défaut, le routage et le volume des applications,
+//! les profils et le raccourci lui-même.
 
 use eframe::egui;
 use egui::{
@@ -12,6 +12,7 @@ use egui::{
 };
 
 use super::dashboard::{self, VolumeRow};
+use super::profiles::profile_name_field;
 use super::theme;
 use super::{APP_NAME, APP_VERSION, App, shorten};
 use crate::audio::Flow;
@@ -372,6 +373,8 @@ impl App {
         }
 
         let mut change: Option<(String, Flow, Option<String>)> = None;
+        let mut app_volume: Option<(String, u8)> = None;
+        let mut app_mute: Option<(String, bool)> = None;
         for app in &apps {
             Frame::NONE
                 .fill(theme::CARD)
@@ -455,12 +458,73 @@ impl App {
                     ) {
                         change = Some((app.info.key.clone(), Flow::Input, choice));
                     }
+
+                    // Volume de l'application (curseur 0 à 100 % et muet).
+                    let (volume, muted) = self.app_volume_state(app);
+                    ui.add_space(2.0);
+                    if let Some(percent) = volume {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Volume (son)")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(theme::ACCENT),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if theme::mute_button(
+                                    ui,
+                                    &format!("panel-app-mute-{}", app.info.key),
+                                    muted,
+                                ) {
+                                    app_mute = Some((app.info.key.clone(), !muted));
+                                }
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(format!("{} %", percent))
+                                        .size(12.5)
+                                        .strong()
+                                        .color(if muted {
+                                            theme::TEXT_FAINT
+                                        } else {
+                                            theme::TEXT
+                                        }),
+                                );
+                            });
+                        });
+                        if let Some(value) = theme::volume_slider(
+                            ui,
+                            &format!("panel-app-volume-{}", app.info.key),
+                            ui.available_width(),
+                            percent,
+                            muted,
+                        ) {
+                            app_volume = Some((app.info.key.clone(), value));
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new("Volume (son)")
+                                .size(11.5)
+                                .strong()
+                                .color(theme::ACCENT),
+                        );
+                        ui.label(
+                            RichText::new("Réglable quand l'application joue du son.")
+                                .size(11.5)
+                                .color(theme::TEXT_FAINT),
+                        );
+                    }
                 });
             ui.add_space(6.0);
         }
 
         if let Some((key, flow, device)) = change {
             self.on_app_route_change(&key, flow, device);
+        }
+        if let Some((key, percent)) = app_volume {
+            self.on_app_volume_change(&key, percent);
+        }
+        if let Some((key, muted)) = app_mute {
+            self.on_app_mute_toggle(&key, muted);
         }
     }
 
@@ -471,8 +535,13 @@ impl App {
     fn panel_profiles_card(&mut self, ui: &mut Ui) {
         let profiles = self.config.profiles.clone();
         let active = self.config.active_profile.clone();
+        let pending_delete = self.confirm_delete.clone();
         let mut apply: Option<String> = None;
         let mut deactivate = false;
+        let mut save_profile = false;
+        let mut ask_delete: Option<String> = None;
+        let mut confirm_delete = false;
+        let mut cancel_delete = false;
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -488,21 +557,91 @@ impl App {
                     );
                 }
             });
+
+            // Confirmation avant de supprimer un profil.
+            if let Some(name) = &pending_delete {
+                Frame::NONE
+                    .fill(theme::DANGER_BG)
+                    .stroke(Stroke::new(1.0, theme::DANGER_BORDER))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new(format!("Supprimer le profil « {name} » ?"))
+                                .size(12.5)
+                                .strong()
+                                .color(theme::TEXT),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Action définitive. Les applications gardent leur routage actuel.",
+                            )
+                            .size(11.5)
+                            .color(theme::TEXT_MUTED),
+                        );
+                        ui.add_space(2.0);
+                        ui.horizontal(|ui| {
+                            if theme::button_sized(
+                                ui,
+                                theme::DANGER_SOLID,
+                                "Supprimer",
+                                vec2(0.0, 30.0),
+                            )
+                            .clicked()
+                            {
+                                confirm_delete = true;
+                            }
+                            if theme::button_sized(ui, theme::SECONDARY, "Annuler", vec2(0.0, 30.0))
+                                .clicked()
+                            {
+                                cancel_delete = true;
+                            }
+                        });
+                    });
+            }
+
+            // Enregistrer les réglages actuels sous un nouveau nom.
+            theme::muted(
+                ui,
+                "Enregistrez les appareils par défaut, la sortie et le micro des applications actuelles sous un nom.",
+            );
+            ui.horizontal(|ui| {
+                let button_w = 104.0;
+                let edit_w = (ui.available_width() - button_w - 8.0).max(120.0);
+                if profile_name_field(ui, &mut self.profile_name_input, edit_w) {
+                    save_profile = true;
+                }
+                if theme::button_sized(ui, theme::PRIMARY, "Enregistrer", vec2(button_w, 36.0))
+                    .clicked()
+                {
+                    save_profile = true;
+                }
+            });
+
             if profiles.is_empty() {
-                theme::muted(
-                    ui,
-                    "Aucun profil enregistré. Créez vos profils dans la fenêtre principale, page Profils.",
-                );
+                ui.add_space(2.0);
+                theme::muted(ui, "Aucun profil enregistré pour le moment.");
                 return;
             }
+
+            ui.add_space(4.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+            ui.add_space(4.0);
+
             for profile in &profiles {
                 let is_active = active
                     .as_deref()
                     .map(|name| name.eq_ignore_ascii_case(&profile.name))
                     .unwrap_or(false);
-                let button_w = 108.0;
                 ui.horizontal(|ui| {
-                    let left_w = (ui.available_width() - button_w - 8.0).max(100.0);
+                    let apply_w = 100.0;
+                    let delete_w = 86.0;
+                    let spacing = ui.spacing().item_spacing.x;
+                    let left_w =
+                        (ui.available_width() - apply_w - delete_w - 2.0 * spacing - 2.0)
+                            .max(80.0);
                     ui.allocate_ui_with_layout(
                         vec2(left_w, 32.0),
                         Layout::left_to_right(Align::Center),
@@ -527,12 +666,24 @@ impl App {
                         theme::PRIMARY
                     };
                     let label = if is_active { "Réappliquer" } else { "Appliquer" };
-                    if theme::button_sized(ui, palette, label, vec2(button_w, 32.0)).clicked() {
+                    if theme::button_sized(ui, palette, label, vec2(apply_w, 32.0)).clicked() {
                         apply = Some(profile.name.clone());
+                    }
+                    if theme::button_sized(
+                        ui,
+                        theme::DANGER_SOFT,
+                        "Supprimer",
+                        vec2(delete_w, 32.0),
+                    )
+                    .clicked()
+                    {
+                        ask_delete = Some(profile.name.clone());
                     }
                 });
             }
-            if active.is_some() && theme::button(ui, theme::SOFT, "Désactiver le profil actif").clicked() {
+            if active.is_some()
+                && theme::button(ui, theme::SOFT, "Désactiver le profil actif").clicked()
+            {
                 deactivate = true;
             }
         });
@@ -542,6 +693,18 @@ impl App {
         }
         if deactivate {
             self.deactivate_profile();
+        }
+        if save_profile {
+            self.save_current_as_profile();
+        }
+        if let Some(name) = ask_delete {
+            self.confirm_delete = Some(name);
+        }
+        if confirm_delete {
+            self.confirm_delete_profile();
+        }
+        if cancel_delete {
+            self.confirm_delete = None;
         }
     }
 
