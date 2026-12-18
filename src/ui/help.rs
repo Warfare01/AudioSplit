@@ -93,17 +93,17 @@ impl App {
             |ui| {
                 help_paragraph(
                     ui,
-                    "Le raccourci global Ctrl + Num 9 + Num 8 (maintenir Ctrl, puis appuyer sur 9 et 8 du pavé numérique) affiche ou masque un panneau collé au bord droit de l'écran, par-dessus les autres fenêtres. Il fonctionne aussi quand la fenêtre principale est masquée dans la zone de notification. Les autres applications reçoivent aussi ces touches : le raccourci n'en bloque aucune. Le bouton « Panneau rapide » de la fenêtre principale fait la même chose.",
+                    "Le raccourci global Ctrl + Num 9 + Num 8 (maintenir Ctrl, puis appuyer sur 9 et 8 du pavé numérique) affiche ou masque un panneau collé au bord droit de l'écran, par-dessus les autres fenêtres. Il fonctionne aussi quand la fenêtre principale est masquée dans la zone de notification. Les autres applications reçoivent aussi ces touches : le raccourci n'en bloque aucune. Le bouton « Panneau rapide » de la fenêtre principale fait la même chose. Vous n'avez pas de pavé numérique ? Changez le raccourci depuis le bloc « Raccourci du panneau » du menu, à gauche, ou depuis le bas du panneau rapide.",
                 );
                 ui.add_space(6.0);
                 help_paragraph(
                     ui,
-                    "Le panneau règle le volume des sorties, les appareils par défaut de Windows, la sortie, le micro et le volume de chaque application, les profils (enregistrer, appliquer, supprimer) et le raccourci lui-même.",
+                    "Le panneau présente, de haut en bas : le volume des sorties, les appareils par défaut de Windows, la sortie, le micro et le volume de chaque application, les profils (enregistrer, appliquer, supprimer) et, tout en bas, le raccourci lui-même.",
                 );
                 ui.add_space(6.0);
                 help_paragraph(
                     ui,
-                    "Pour changer le raccourci : carte « Raccourci du panneau », bouton « Changer », maintenez les touches du nouveau raccourci puis relâchez-les. Échap ou « Annuler » annule. Il faut au moins Ctrl, Alt ou la touche Windows, et 4 touches au maximum. « Par défaut » remet Ctrl + Num 9 + Num 8.",
+                    "Pour changer le raccourci : bloc « Raccourci du panneau » du menu (à gauche) ou carte en bas du panneau rapide, bouton « Changer ». Maintenez les touches du nouveau raccourci puis relâchez-les, par exemple Ctrl + Alt + P (aucun pavé numérique nécessaire). Échap ou « Annuler » annule. Il faut au moins Ctrl, Alt ou la touche Windows, et 4 touches au maximum. « Par défaut » remet Ctrl + Num 9 + Num 8.",
                 );
             },
         );

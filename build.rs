@@ -15,8 +15,8 @@ fn main() {
     res.set_icon("assets/icon.ico");
     res.set("FileDescription", "AudioSplit — routage audio par application");
     res.set("ProductName", "AudioSplit");
-    res.set("FileVersion", "2.0.0.0");
-    res.set("ProductVersion", "2.0.0.0");
+    res.set("FileVersion", "2.0.1.0");
+    res.set("ProductVersion", "2.0.1.0");
     res.set("LegalCopyright", "AudioSplit");
     res.set("OriginalFilename", "audiosplit.exe");
     if let Err(error) = res.compile() {

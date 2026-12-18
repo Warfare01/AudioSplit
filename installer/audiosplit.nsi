@@ -15,7 +15,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !define APP_NAME "AudioSplit"
-!define APP_VERSION "2.0.0"
+!define APP_VERSION "2.0.1"
 !define APP_PUBLISHER "Warfare01"
 !define APP_EXE "audiosplit.exe"
 !define APP_URL "https://github.com/Warfare01/AudioSplit"
@@ -31,7 +31,7 @@ SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "2.0.0.0"
+VIProductVersion "2.0.1.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "Installateur d'AudioSplit"
 VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"

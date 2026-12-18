@@ -220,6 +220,16 @@ pub const SOFT: ButtonPalette = ButtonPalette {
     border_hover: ACCENT_LIGHT,
 };
 
+/// Bouton discret de la barre latérale sombre (texte clair sur fond foncé).
+pub const SIDEBAR_BUTTON: ButtonPalette = ButtonPalette {
+    fill: Color32::from_rgb(0x2C, 0x31, 0x52),
+    hover: Color32::from_rgb(0x37, 0x3C, 0x64),
+    pressed: Color32::from_rgb(0x41, 0x47, 0x76),
+    text: Color32::from_rgb(0xE9, 0xEB, 0xF7),
+    border: Color32::from_rgb(0x3A, 0x40, 0x66),
+    border_hover: SIDEBAR_ACCENT,
+};
+
 pub const DANGER_SOFT: ButtonPalette = ButtonPalette {
     fill: DANGER_BG,
     hover: Color32::from_rgb(0xFB, 0xD7, 0xD7),
@@ -270,6 +280,23 @@ pub fn button_sized(ui: &mut Ui, palette: ButtonPalette, text: &str, min_size: e
                 egui::Button::new(RichText::new(text).size(13.5).strong().color(palette.text))
                     .min_size(min_size)
                     .corner_radius(9),
+            )
+        })
+        .inner;
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Petit bouton de la barre latérale sombre (hauteur 28 px, texte 12 px).
+pub fn sidebar_button(ui: &mut Ui, text: &str) -> Response {
+    let palette = SIDEBAR_BUTTON;
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().button_padding = vec2(10.0, 5.0);
+            apply_palette(ui, palette);
+            ui.add(
+                egui::Button::new(RichText::new(text).size(12.0).strong().color(palette.text))
+                    .min_size(vec2(0.0, 28.0))
+                    .corner_radius(8),
             )
         })
         .inner;

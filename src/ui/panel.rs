@@ -1,9 +1,9 @@
 //! Panneau rapide : fenêtre sans bordure, toujours au premier plan, collée au
 //! bord droit de l'écran principal. Elle s'ouvre et se ferme avec le raccourci
 //! clavier global (Ctrl + Num 9 + Num 8 par défaut) ou avec le bouton
-//! « Panneau rapide » de la fenêtre principale. On y règle le volume des
-//! sorties, les appareils par défaut, le routage et le volume des applications,
-//! les profils et le raccourci lui-même.
+//! « Panneau rapide » de la fenêtre principale. Les sections suivent cet ordre :
+//! volume des sorties, appareils par défaut, applications (sortie, micro et
+//! volume), profils, puis raccourci du panneau en bas.
 
 use eframe::egui;
 use egui::{
@@ -14,7 +14,7 @@ use egui::{
 use super::dashboard::{self, VolumeRow};
 use super::profiles::profile_name_field;
 use super::theme;
-use super::{APP_NAME, APP_VERSION, App, shorten};
+use super::{APP_NAME, APP_VERSION, App, ShortcutAction, shorten};
 use crate::audio::Flow;
 use crate::hotkey::Shortcut;
 
@@ -239,9 +239,6 @@ impl App {
         }
 
         ui.add_space(12.0);
-        self.panel_shortcut_card(ui);
-
-        ui.add_space(12.0);
         self.panel_default_devices_card(ui);
 
         ui.add_space(14.0);
@@ -249,6 +246,9 @@ impl App {
 
         ui.add_space(14.0);
         self.panel_profiles_card(ui);
+
+        ui.add_space(12.0);
+        self.panel_shortcut_card(ui);
     }
 
     // -----------------------------------------------------------------------
@@ -712,80 +712,101 @@ impl App {
     // Raccourci clavier du panneau
     // -----------------------------------------------------------------------
 
+    /// Carte compacte « Raccourci du panneau », placée en bas du panneau.
     fn panel_shortcut_card(&mut self, ui: &mut Ui) {
         let shortcut = self.current_shortcut();
         let default = Shortcut::default();
         let capturing = self.shortcut_capture;
         let hook_available = self.hotkeys.is_some();
-        let mut begin = false;
-        let mut cancel = false;
-        let mut reset = false;
+        let mut action = ShortcutAction::None;
 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 7.0;
+            ui.spacing_mut().item_spacing.y = 6.0;
             theme::section_title(ui, "Raccourci du panneau");
 
             if capturing {
                 Frame::NONE
                     .fill(theme::ACCENT_SOFT)
                     .stroke(Stroke::new(1.0, theme::ACCENT_LIGHT))
-                    .corner_radius(10)
-                    .inner_margin(Margin::symmetric(12, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
-                                .size(13.0)
-                                .strong()
-                                .color(theme::ACCENT),
-                        );
-                        ui.label(
-                            RichText::new(
-                                "Maintenez les touches ensemble, par exemple Ctrl + Alt + P. Il faut au moins Ctrl, Alt ou la touche Windows. Échap annule.",
-                            )
-                            .size(12.0)
-                            .color(theme::TEXT_MUTED),
-                        );
-                    });
-                if theme::button(ui, theme::SOFT, "Annuler").clicked() {
-                    cancel = true;
-                }
-            } else {
-                // Le raccourci en cours, dans un encadré pleine largeur.
-                Frame::NONE
-                    .fill(Color32::from_rgb(0xF7, 0xF8, 0xFC))
-                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
                     .corner_radius(9)
                     .inner_margin(Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new(shortcut.label())
-                                .size(13.5)
+                            RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
+                                .size(12.5)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::ACCENT),
+                        );
+                        ui.label(
+                            RichText::new("Par exemple Ctrl + Alt + P. Échap annule.")
+                                .size(11.5)
+                                .color(theme::TEXT_MUTED),
                         );
                     });
-                if hook_available {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::button_sized(ui, theme::SECONDARY, "Changer", vec2(0.0, 32.0))
-                            .on_hover_text("Choisir un autre raccourci en appuyant sur les touches.")
+                ui.horizontal(|ui| {
+                    if theme::button_sized(ui, theme::SOFT, "Annuler", vec2(0.0, 30.0)).clicked() {
+                        action = ShortcutAction::Cancel;
+                    }
+                    ui.label(
+                        RichText::new("Au moins Ctrl, Alt ou la touche Windows.")
+                            .size(11.5)
+                            .color(theme::TEXT_FAINT),
+                    );
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    let spacing = ui.spacing().item_spacing.x;
+                    let change_w = 84.0;
+                    let reset_w = 96.0;
+                    let buttons_w = if hook_available {
+                        if shortcut != default {
+                            change_w + reset_w + 2.0 * spacing
+                        } else {
+                            change_w + spacing
+                        }
+                    } else {
+                        0.0
+                    };
+                    let label_w = (ui.available_width() - buttons_w).max(60.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(label_w, 30.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(shortcut.label())
+                                        .size(13.5)
+                                        .strong()
+                                        .color(theme::TEXT),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(format!(
+                                "{} — affiche ou masque ce panneau, même fenêtre principale masquée.",
+                                shortcut.label()
+                            ));
+                        },
+                    );
+                    if hook_available {
+                        if theme::button_sized(ui, theme::SECONDARY, "Changer", vec2(change_w, 30.0))
+                            .on_hover_text(
+                                "Choisir un autre raccourci, par exemple Ctrl + Alt + P si vous n'avez pas de pavé numérique.",
+                            )
                             .clicked()
                         {
-                            begin = true;
+                            action = ShortcutAction::Begin;
                         }
-                        if shortcut != default {
-                            ui.add_space(2.0);
-                            if theme::button_sized(ui, theme::SOFT, "Par défaut", vec2(0.0, 32.0))
+                        if shortcut != default
+                            && theme::button_sized(ui, theme::SOFT, "Par défaut", vec2(reset_w, 30.0))
                                 .on_hover_text("Revenir à Ctrl + Num 9 + Num 8.")
                                 .clicked()
-                            {
-                                reset = true;
-                            }
+                        {
+                            action = ShortcutAction::Reset;
                         }
-                    });
-                }
+                    }
+                });
                 if !hook_available {
                     ui.label(
                         RichText::new(
@@ -794,24 +815,11 @@ impl App {
                         .size(12.0)
                         .color(theme::WARN),
                     );
-                } else {
-                    theme::muted(
-                        ui,
-                        "Affiche ou masque ce panneau, même fenêtre principale masquée dans la zone de notification.",
-                    );
                 }
             }
         });
 
-        if begin {
-            self.begin_shortcut_capture();
-        }
-        if cancel {
-            self.cancel_shortcut_capture();
-        }
-        if reset {
-            self.apply_shortcut_change(Shortcut::default());
-        }
+        self.run_shortcut_action(action);
     }
 }
 

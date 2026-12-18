@@ -63,9 +63,12 @@ casque pour le jeu.
 - **Panneau rapide** : un panneau étroit collé au bord droit de l'écran,
   toujours au premier plan, s'affiche et se masque avec le raccourci clavier
   global **Ctrl + Num 9 + Num 8** (pavé numérique) ou le bouton « Panneau
-  rapide ». On y règle le volume des sorties, les appareils par défaut, le
-  routage et le volume de chaque application, les profils (enregistrer,
-  appliquer, supprimer) et le raccourci lui-même.
+  rapide ». Ses sections sont, de haut en bas : le volume des sorties, les
+  appareils par défaut, la sortie, le micro et le volume de chaque application,
+  les profils (enregistrer, appliquer, supprimer) et une carte compacte pour le
+  raccourci. Le menu de la fenêtre principale (barre latérale) affiche aussi le
+  raccourci et permet de le changer, par exemple pour Ctrl + Alt + P si vous
+  n'avez pas de pavé numérique.
 - **Tableau de bord** : une seule fenêtre, chaque application avec ses deux
   menus (sortie et entrée), une page Profils et une page Aide.
 - **Zone de notification** : fermer la fenêtre ne quitte pas l'application ;
@@ -93,18 +96,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.0.0-setup.exe` se trouve :
+L'installateur `AudioSplit-2.0.1-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.0 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.0.1 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.0.0-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.0.1-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.0.0-setup.exe`.
+1. Lancez `AudioSplit-2.0.1-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -139,7 +142,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.0.0-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.0.1-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -189,7 +192,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.0.0-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.0.1-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -267,21 +270,25 @@ apparaître.
   apparaît collé au bord droit de l'écran principal, par-dessus les autres
   fenêtres ; refaites le raccourci pour le masquer. Le bouton **« Panneau
   rapide »** de la barre du haut de la fenêtre principale fait la même chose.
+- **Sans pavé numérique** : le bloc **« Raccourci du panneau »** du menu (barre
+  latérale de la fenêtre principale) montre le raccourci actuel et permet d'en
+  choisir un autre. On le retrouve aussi dans la carte compacte en bas du
+  panneau rapide.
 - Le raccourci fonctionne aussi quand la fenêtre principale est masquée dans la
   zone de notification. Il n'empêche aucune touche d'arriver aux autres
   applications. Il n'agit que tant qu'AudioSplit est lancé.
-- Le panneau contient : **Volume des sorties** (curseur et muet), **Raccourci
-  du panneau**, **Appareils par défaut**, **Applications** (sortie, micro et
-  volume de chaque application), **Profils** (enregistrer, appliquer,
-  réappliquer, supprimer, désactiver) et le bouton **« Ouvrir AudioSplit »**.
-  La croix **✕** ferme le panneau.
-- **Changer le raccourci** : carte « Raccourci du panneau », bouton
-  **Changer** ; maintenez les touches du nouveau raccourci (par exemple
-  Ctrl + Alt + P) puis relâchez-les. **Échap** ou **Annuler** annule.
-  Règles : au moins **Ctrl**, **Alt** ou la **touche Windows** ; de 1 à
-  4 touches ; Échap est réservé ; Ctrl + Alt + Suppr est réservé par Windows.
-  Le bouton **« Par défaut »** remet Ctrl + Num 9 + Num 8. Le nouveau raccourci
-  est enregistré dans `config.toml` et actif immédiatement.
+- Le panneau contient, de haut en bas : **Volume des sorties** (curseur et
+  muet), **Appareils par défaut**, **Applications** (sortie, micro et volume de
+  chaque application), **Profils** (enregistrer, appliquer, réappliquer,
+  supprimer, désactiver), la carte compacte **Raccourci du panneau** et le
+  bouton **« Ouvrir AudioSplit »**. La croix **✕** ferme le panneau.
+- **Changer le raccourci** : bloc « Raccourci du panneau » du menu ou carte en
+  bas du panneau rapide, bouton **Changer** ; maintenez les touches du nouveau
+  raccourci (par exemple Ctrl + Alt + P) puis relâchez-les. **Échap** ou
+  **Annuler** annule. Règles : au moins **Ctrl**, **Alt** ou la **touche
+  Windows** ; de 1 à 4 touches ; Échap est réservé ; Ctrl + Alt + Suppr est
+  réservé par Windows. Le bouton **« Par défaut »** remet Ctrl + Num 9 + Num 8.
+  Le nouveau raccourci est enregistré dans `config.toml` et actif immédiatement.
 - Si Windows refuse le raccourci global, un message le signale au démarrage ;
   le panneau reste accessible par le bouton « Panneau rapide ».
 
@@ -329,7 +336,7 @@ Les profils sont stockés dans `%APPDATA%\AudioSplit\config.toml`.
 | Raccourci | Action |
 | --- | --- |
 | Ctrl+R | Actualiser la liste des appareils et des applications. |
-| Ctrl + Num 9 + Num 8 (pavé numérique) | Afficher ou masquer le panneau rapide. Raccourci global modifiable dans le panneau (bouton « Changer »). |
+| Ctrl + Num 9 + Num 8 (pavé numérique) | Afficher ou masquer le panneau rapide. Raccourci global modifiable par le menu de la fenêtre principale ou le panneau rapide (bouton « Changer »). |
 
 Pendant la capture d'un nouveau raccourci, Échap annule la modification.
 
@@ -570,7 +577,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.0.0-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.0.1-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -681,7 +688,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.0.0 — diagnostic
+AudioSplit 2.0.1 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8

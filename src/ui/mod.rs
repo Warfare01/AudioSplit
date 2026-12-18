@@ -35,6 +35,16 @@ pub enum Page {
     Help,
 }
 
+/// Action demandée dans le contrôle du raccourci du panneau (bloc du menu ou
+/// carte du panneau rapide).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShortcutAction {
+    None,
+    Begin,
+    Cancel,
+    Reset,
+}
+
 /// Message éphémère affiché en bas à droite de la fenêtre.
 pub struct Toast {
     pub level: NoticeLevel,
@@ -512,6 +522,16 @@ impl App {
         }
     }
 
+    /// Exécute l'action choisie dans le contrôle du raccourci (menu ou panneau).
+    pub(crate) fn run_shortcut_action(&mut self, action: ShortcutAction) {
+        match action {
+            ShortcutAction::None => {}
+            ShortcutAction::Begin => self.begin_shortcut_capture(),
+            ShortcutAction::Cancel => self.cancel_shortcut_capture(),
+            ShortcutAction::Reset => self.apply_shortcut_change(Shortcut::default()),
+        }
+    }
+
     /// Enregistre les réglages actuels sous un nouveau nom de profil.
     pub(crate) fn save_current_as_profile(&mut self) {
         let name = self.profile_name_input.trim().to_string();
@@ -639,6 +659,93 @@ impl App {
     // Structure de la fenêtre
     // -----------------------------------------------------------------------
 
+    /// Bloc « Raccourci du panneau » du menu : montre le raccourci actuel et
+    /// permet d'en choisir un autre sans ouvrir le panneau rapide.
+    fn sidebar_shortcut_card(&mut self, ui: &mut Ui) {
+        let shortcut = self.current_shortcut();
+        let default = Shortcut::default();
+        let capturing = self.shortcut_capture;
+        let hook_available = self.hotkeys.is_some();
+        let mut action = ShortcutAction::None;
+
+        Frame::NONE
+            .fill(theme::SIDEBAR_CARD)
+            .corner_radius(12)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+
+                if capturing {
+                    ui.label(
+                        RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
+                            .size(11.5)
+                            .strong()
+                            .color(theme::SIDEBAR_ACCENT),
+                    );
+                    ui.label(
+                        RichText::new("Par exemple Ctrl + Alt + P. Échap annule.")
+                            .size(11.0)
+                            .color(theme::SIDEBAR_MUTED),
+                    );
+                    if theme::sidebar_button(ui, "Annuler").clicked() {
+                        action = ShortcutAction::Cancel;
+                    }
+                    return;
+                }
+
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(shortcut.label())
+                            .size(13.5)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(format!(
+                    "{} — affiche ou masque le panneau rapide, même fenêtre principale masquée.",
+                    shortcut.label()
+                ));
+
+                if !hook_available {
+                    ui.label(
+                        RichText::new(
+                            "Raccourci global indisponible. Utilisez le bouton « Panneau rapide ».",
+                        )
+                        .size(11.0)
+                        .color(theme::SIDEBAR_MUTED),
+                    );
+                    return;
+                }
+
+                ui.label(
+                    RichText::new("Affiche le panneau rapide.")
+                        .size(11.0)
+                        .color(theme::SIDEBAR_MUTED),
+                );
+                ui.horizontal(|ui| {
+                    if theme::sidebar_button(ui, "Changer")
+                        .on_hover_text(
+                            "Choisir un autre raccourci, par exemple Ctrl + Alt + P si vous n'avez pas de pavé numérique.",
+                        )
+                        .clicked()
+                    {
+                        action = ShortcutAction::Begin;
+                    }
+                    if shortcut != default
+                        && theme::sidebar_button(ui, "Par défaut")
+                            .on_hover_text("Revenir à Ctrl + Num 9 + Num 8.")
+                            .clicked()
+                    {
+                        action = ShortcutAction::Reset;
+                    }
+                });
+            });
+
+        self.run_shortcut_action(action);
+    }
+
     fn sidebar(&mut self, ui: &mut Ui) {
         let sidebar_frame = Frame::NONE
             .fill(theme::SIDEBAR_BG)
@@ -715,6 +822,19 @@ impl App {
                 ) {
                     self.page = Page::Help;
                 }
+
+                // Raccourci du panneau rapide : rappelé dans le menu pour que
+                // chacun sache qu'il existe et puisse le changer (par exemple
+                // sans pavé numérique).
+                ui.add_space(22.0);
+                ui.label(
+                    RichText::new("RACCOURCI DU PANNEAU")
+                        .size(10.5)
+                        .strong()
+                        .color(theme::SIDEBAR_MUTED),
+                );
+                ui.add_space(6.0);
+                self.sidebar_shortcut_card(ui);
 
                 // Bas de la barre : état du service et rappel.
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
