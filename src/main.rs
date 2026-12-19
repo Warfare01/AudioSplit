@@ -9,6 +9,7 @@ mod audio;
 mod config;
 mod hotkey;
 mod icon;
+mod instance;
 mod system;
 mod tray;
 mod ui;
@@ -57,6 +58,19 @@ fn attach_parent_console() {
 
 /// Lance l'application graphique.
 fn run_gui() -> Result<(), String> {
+    // Une seule copie d'AudioSplit à la fois : un second lancement ramène la
+    // fenêtre existante au premier plan (même masquée dans la zone de
+    // notification) puis s'arrête, sans créer un second fil audio ni une
+    // seconde icône de notification.
+    let _instance = match instance::acquire_single_instance() {
+        instance::SingleInstanceGuard::Owner(guard) => Some(guard),
+        instance::SingleInstanceGuard::AlreadyRunning => {
+            instance::focus_existing_window(WINDOW_TITLE);
+            return Ok(());
+        }
+        instance::SingleInstanceGuard::Unavailable => None,
+    };
+
     let (config, warning) = Config::load();
 
     let window_icon = icon::render_icon(64);

@@ -80,8 +80,12 @@ casque pour le jeu.
 - **Zone de notification** : par défaut, fermer la fenêtre ne quitte pas
   l'application ; elle continue de router le son et d'appliquer le profil
   actif. Ce comportement se change dans l'onglet Paramètres.
+- **Instance unique** : une seule copie d'AudioSplit tourne à la fois. Relancer
+  l'application ramène la fenêtre existante au premier plan (même si elle est
+  masquée dans la zone de notification) et s'arrête, sans créer un second fil
+  audio ni une seconde icône de notification.
 - **Sans droits administrateur**, sans compte, sans réseau. Un **installateur Windows** est fourni (choix du dossier d'installation) ; l'exécutable seul fonctionne aussi, sans installation.
-- **Mémoire maîtrisée** : l'interface n'est réveillée que lorsque l'état audio change réellement et les messages éphémères ne la réveillent qu'à leur expiration. Après 5 secondes sans interaction (ou fenêtre masquée dans la zone de notification), la mémoire résidente est libérée : le Gestionnaire des tâches affiche environ 1 à 2 Mo au repos, et jusqu'à environ 6 Mo avec le thème Système (seul mode qui vérifie Windows périodiquement), au lieu d'une trentaine de mégaoctets pour l'ancienne version endormie. Une nouvelle interaction recharge les pages libérées à la demande. La taille réservée (mémoire virtuelle validée) reste pour l'essentiel celle du pilote graphique OpenGL, comme pour toute application `egui`.
+- **Mémoire maîtrisée** : l'interface n'est réveillée que lorsque l'état audio change réellement et les messages éphémères ne la réveillent qu'à leur expiration. En mode Système, un fil de fond lit le thème de Windows et ne réveille l'interface que s'il change. Après 5 secondes sans interaction (ou fenêtre masquée dans la zone de notification), la mémoire résidente est libérée : le Gestionnaire des tâches affiche environ 1 à 2 Mo au repos, quel que soit le thème choisi, au lieu d'une trentaine de mégaoctets pour l'ancienne version endormie. Une nouvelle interaction recharge les pages libérées à la demande. La taille réservée (mémoire virtuelle validée) reste pour l'essentiel celle du pilote graphique OpenGL, comme pour toute application `egui`.
 
 ---
 
@@ -104,18 +108,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.1.1-setup.exe` se trouve :
+L'installateur `AudioSplit-2.2.0-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.1.1 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.2.0 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.1.1-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.2.0-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.1.1-setup.exe`.
+1. Lancez `AudioSplit-2.2.0-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -150,7 +154,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.1.1-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.2.0-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -200,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.1.1-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.2.0-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -578,9 +582,8 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   le Gestionnaire des tâches. Les thèmes à couleurs libres ne sont pas
   proposés (seulement Clair, Sombre et Système).
 - **Mémoire** : la mémoire résidente est libérée après 5 secondes sans
-  interaction (environ 1 à 2 Mo affichés par le Gestionnaire des tâches, et
-  jusqu'à environ 6 Mo avec le thème Système, qui vérifie le thème de Windows
-  toutes les 1,5 seconde). La mémoire réservée (commit) reste d'environ
+  interaction (environ 1 à 2 Mo affichés par le Gestionnaire des tâches, y
+  compris avec le thème Système). La mémoire réservée (commit) reste d'environ
   160 Mo, pour l'essentiel celle du pilote graphique OpenGL chargé par
   `eframe`. La première interaction après une longue inactivité recharge les
   pages libérées, sans perdre l'état ni les réglages.
@@ -641,7 +644,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.1.1-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.2.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -658,7 +661,8 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
     ├── config.rs              # configuration TOML, profils, raccourci, validation
     ├── hotkey.rs              # raccourci clavier global (crochet clavier de bas niveau)
     ├── icon.rs                # icône dessinée par code (aucune image requise)
-    ├── system.rs              # démarrage avec Windows (registre) et thème système
+    ├── instance.rs            # instance unique (mutex Windows, réaffichage de la fenêtre)
+    ├── system.rs              # démarrage Windows, thème système, mémoire résidente
     ├── tray.rs                # icône et menu de la zone de notification
     ├── audio/
     │   ├── mod.rs             # types partagés (Flow, DeviceInfo, Snapshot, Command…)
@@ -669,6 +673,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
         ├── mod.rs             # état de l'interface, barre latérale, barre du haut, toasts
         ├── panel.rs           # panneau rapide (bord droit de l'écran)
         ├── theme.rs           # palettes claire et sombre, styles, icônes vectorielles
+        ├── theme_watch.rs     # thème Windows suivi en fil de fond (mode Système)
         ├── dashboard.rs       # page Tableau de bord
         ├── profiles.rs        # page Profils
         ├── settings.rs        # page Paramètres (thème, démarrage, fermeture…)
@@ -715,6 +720,18 @@ Séparation des rôles :
   `RegDeleteValueW`), thème clair/sombre de Windows lu dans
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
   (`AppsUseLightTheme`), option de fermeture vers la zone de notification.
+- **Instance unique** (`src/instance.rs`, `src/main.rs`) : mutex Windows
+  `Local\AudioSplit.SingleInstance` créé par `CreateMutexW` au lancement
+  (`ERROR_ALREADY_EXISTS` ou `ERROR_ACCESS_DENIED` signale une copie déjà
+  ouverte) ; la seconde copie retrouve la fenêtre par son titre (`FindWindowW`,
+  avec plusieurs essais pendant 1,5 seconde au démarrage) puis la ramène au
+  premier plan (`ShowWindow`, `SetForegroundWindow`) avant de s'arrêter.
+- **Thème Système en arrière-plan** (`src/ui/theme_watch.rs`) : un fil
+  « theme-watch » lit `AppsUseLightTheme` toutes les 1,5 seconde uniquement
+  quand le thème « Système » est actif ; il appelle `request_repaint()` vers
+  l'interface seulement si le thème a changé. Hors mode Système, le fil dort
+  sur son canal sans aucun réveil périodique. L'application du thème se fait
+  sur le fil d'interface (`sync_system_theme`).
 - **Mémoire résidente** (`src/system.rs`, `src/audio/engine.rs`, `src/ui/mod.rs`) :
   le fil audio compare chaque photo à la précédente (`Snapshot` ignore
   seulement l'horodatage) et n'envoie un message que si un appareil, une
@@ -729,7 +746,10 @@ Séparation des rôles :
   touche à rien. Les pages libérées restent dans la mémoire virtuelle et
   reviennent à la demande. Les icônes des applications fermées sont retirées
   du cache de textures et les messages éphémères ne réveillent l'interface
-  qu'à leur expiration.
+  qu'à leur expiration. Le mode Système ne redessine plus toutes les 1,5
+  seconde : le fil « theme-watch » absorbe cette lecture et la mémoire reste
+  au repos. Le profil de compilation publié utilise `panic = "abort"` pour un
+  exécutable plus petit.
 - **Raccourci global et panneau rapide** (`src/hotkey.rs`, `src/ui/panel.rs`) :
   crochet `WH_KEYBOARD_LL` dans un fil dédié (« hotkey-hook ») avec sa boucle
   de messages ; il n'intercepte aucune touche. Un raccourci est un ensemble de
@@ -764,8 +784,13 @@ Tests unitaires inclus :
   invalide revient au raccourci par défaut ; le thème (`theme`) est lu, une
   valeur inconnue revient au thème clair, et l'option `close_to_tray` est
   enregistrée (vraie par défaut).
+- `instance.rs` : mutex d'instance unique (exclusif tant que le garde est
+  vivant) et boucle de recherche de fenêtre qui abandonne sans bloquer.
 - `system.rs` : ligne de commande du lancement avec Windows (chemin entre
   guillemets), textes d'erreur en français et horloge d'inactivité.
+- `ui::theme_watch` : la surveillance du thème ne réveille l'interface que si
+  le thème de Windows diffère de celui affiché, et reste silencieuse quand le
+  mode Système est désactivé ; un test à dépendances injectées le vérifie.
 - `audio` (`mod.rs`) : égalité de deux photos audio (l'horodatage est ignoré,
   un changement de volume ou de routage est détecté).
 - `ui::theme` : bascule clair/sombre de la palette et contraste des icônes
@@ -783,7 +808,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.1.1 — diagnostic
+AudioSplit 2.2.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8

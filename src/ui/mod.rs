@@ -7,6 +7,7 @@ pub mod panel;
 pub mod profiles;
 pub mod settings;
 pub mod theme;
+pub(crate) mod theme_watch;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -107,8 +108,8 @@ pub struct App {
     pub(crate) startup_enabled: bool,
     /// Vrai si la valeur de démarrage pointe vers l'exécutable courant.
     pub(crate) startup_matches_exe: bool,
-    /// Dernière vérification du thème clair/sombre de Windows (mode Système).
-    pub(crate) theme_poll: Instant,
+    /// Surveillance du thème clair/sombre de Windows (mode Système), en fil de fond.
+    pub(crate) theme_watch: theme_watch::ThemeWatch,
     /// Horloge d'activité : sert à libérer la mémoire résidente au repos.
     pub(crate) idle: Arc<crate::system::IdleClock>,
     pub(crate) _tray: Option<Tray>,
@@ -143,6 +144,10 @@ impl App {
             startup_enabled && crate::system::startup_points_to_current_exe();
         let idle = Arc::new(crate::system::IdleClock::new());
         crate::system::spawn_idle_trimmer(idle.clone());
+        let theme_watch = theme_watch::ThemeWatch::start(
+            cc.egui_ctx.clone(),
+            config.theme == ThemeChoice::System,
+        );
         let mut app = Self {
             worker_tx: worker.tx,
             worker_rx: worker.rx,
@@ -162,7 +167,7 @@ impl App {
             shortcut_capture: false,
             startup_enabled,
             startup_matches_exe,
-            theme_poll: Instant::now(),
+            theme_watch,
             idle,
             _tray: tray,
         };
@@ -1154,13 +1159,11 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
 
-        // En mode Système, on suit le changement clair/sombre de Windows.
+        // En mode Système, le fil « theme-watch » ne réveille l'application que
+        // lorsque le thème de Windows change ; on l'applique ici, sur le fil
+        // d'interface. Aucun redessin périodique : la mémoire reste au repos.
         if self.config.theme == ThemeChoice::System {
-            if self.theme_poll.elapsed() >= Duration::from_millis(1500) {
-                self.theme_poll = Instant::now();
-                self.sync_system_theme(ctx);
-            }
-            ctx.request_repaint_after(Duration::from_millis(1500));
+            self.sync_system_theme(ctx);
         }
 
         if ctx.input(|i| i.key_pressed(egui::Key::R) && i.modifiers.command) {

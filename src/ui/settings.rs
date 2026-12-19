@@ -318,6 +318,7 @@ impl App {
             let dark = choice.resolve_dark();
             theme::set_dark(dark);
             theme::install(ctx);
+            self.theme_watch.set_enabled(choice == ThemeChoice::System);
             ctx.request_repaint();
             self.push_toast(Notice::success(format!("Thème : {}.", choice.label())));
         } else {

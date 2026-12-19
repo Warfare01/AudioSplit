@@ -76,7 +76,7 @@ impl App {
         help_card(ui, None, "La zone de notification et les profils", |ui| {
             help_paragraph(
                 ui,
-                "Par défaut, fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ». L'onglet Paramètres permet de changer ce comportement.",
+                "Par défaut, fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ». L'onglet Paramètres permet de changer ce comportement. Une seule copie d'AudioSplit peut tourner à la fois : relancer l'application ramène simplement la fenêtre existante au premier plan.",
             );
             ui.add_space(6.0);
             help_paragraph(
