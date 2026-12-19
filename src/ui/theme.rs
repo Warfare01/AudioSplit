@@ -1,7 +1,9 @@
-//! Thème visuel : couleurs, styles des widgets et icônes vectorielles dessinées
-//! à la main (aucune police d'icônes externe n'est nécessaire).
+//! Thème visuel : palettes claire et sombre, styles des widgets et icônes
+//! vectorielles dessinées à la main (aucune police d'icônes externe n'est
+//! nécessaire).
 
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Margin, Painter, Pos2,
@@ -9,101 +11,292 @@ use egui::{
 };
 
 // ---------------------------------------------------------------------------
-// Palette
+// Palettes
 // ---------------------------------------------------------------------------
 
-pub const BG: Color32 = Color32::from_rgb(0xF2, 0xF3, 0xF9);
-pub const SIDEBAR_BG: Color32 = Color32::from_rgb(0x16, 0x19, 0x2E);
-pub const SIDEBAR_CARD: Color32 = Color32::from_rgb(0x22, 0x26, 0x43);
-pub const SIDEBAR_TEXT: Color32 = Color32::from_rgb(0xC3, 0xC8, 0xE0);
-pub const SIDEBAR_MUTED: Color32 = Color32::from_rgb(0x8D, 0x94, 0xB6);
-pub const SIDEBAR_ACCENT: Color32 = Color32::from_rgb(0xA5, 0xA7, 0xFF);
+/// Couleurs de l'interface pour un thème (clair ou sombre).
+pub struct Palette {
+    pub bg: Color32,
+    pub sidebar_bg: Color32,
+    pub sidebar_card: Color32,
+    pub sidebar_text: Color32,
+    pub sidebar_muted: Color32,
+    pub sidebar_accent: Color32,
+    pub surface: Color32,
+    pub surface_hover: Color32,
+    pub inset_bg: Color32,
+    pub faint_bg: Color32,
+    pub border: Color32,
+    pub border_strong: Color32,
+    pub text: Color32,
+    pub text_muted: Color32,
+    pub text_faint: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub accent_light: Color32,
+    pub accent_soft: Color32,
+    pub accent_soft_hover: Color32,
+    pub accent_pressed_soft: Color32,
+    pub primary_fill: Color32,
+    pub primary_hover: Color32,
+    pub primary_pressed: Color32,
+    pub teal: Color32,
+    pub teal_soft: Color32,
+    pub success: Color32,
+    pub success_bg: Color32,
+    pub success_border: Color32,
+    pub danger: Color32,
+    pub danger_hover: Color32,
+    pub danger_bg: Color32,
+    pub danger_border: Color32,
+    pub danger_soft_hover: Color32,
+    pub danger_soft_pressed: Color32,
+    pub danger_solid_pressed: Color32,
+    pub warn: Color32,
+    pub warn_bg: Color32,
+    pub warn_border: Color32,
+    pub chip_bg: Color32,
+    pub service_green: Color32,
+    pub tip_border: Color32,
+    pub info_border: Color32,
+    pub selection_bg: Color32,
+    pub slider_track: Color32,
+    pub slider_track_muted: Color32,
+    pub slider_fill_muted: Color32,
+    pub slider_ring_muted: Color32,
+}
 
-pub const CARD: Color32 = Color32::WHITE;
-pub const BORDER: Color32 = Color32::from_rgb(0xE1, 0xE4, 0xF0);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(0xC9, 0xCE, 0xE2);
-pub const TEXT: Color32 = Color32::from_rgb(0x1B, 0x1F, 0x33);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x57, 0x5E, 0x78);
-pub const TEXT_FAINT: Color32 = Color32::from_rgb(0x86, 0x8C, 0xA5);
+/// Thème clair (par défaut) : fonds clairs, texte foncé, barre latérale sombre.
+pub const LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(0xF2, 0xF3, 0xF9),
+    sidebar_bg: Color32::from_rgb(0x16, 0x19, 0x2E),
+    sidebar_card: Color32::from_rgb(0x22, 0x26, 0x43),
+    sidebar_text: Color32::from_rgb(0xC3, 0xC8, 0xE0),
+    sidebar_muted: Color32::from_rgb(0x8D, 0x94, 0xB6),
+    sidebar_accent: Color32::from_rgb(0xA5, 0xA7, 0xFF),
+    surface: Color32::WHITE,
+    surface_hover: Color32::from_rgb(0xF5, 0xF6, 0xFC),
+    inset_bg: Color32::from_rgb(0xF7, 0xF8, 0xFC),
+    faint_bg: Color32::from_rgb(0xF6, 0xF7, 0xFB),
+    border: Color32::from_rgb(0xE1, 0xE4, 0xF0),
+    border_strong: Color32::from_rgb(0xC9, 0xCE, 0xE2),
+    text: Color32::from_rgb(0x1B, 0x1F, 0x33),
+    text_muted: Color32::from_rgb(0x57, 0x5E, 0x78),
+    text_faint: Color32::from_rgb(0x86, 0x8C, 0xA5),
+    accent: Color32::from_rgb(0x53, 0x53, 0xD4),
+    accent_hover: Color32::from_rgb(0x45, 0x45, 0xBE),
+    accent_light: Color32::from_rgb(0x8B, 0x8D, 0xF0),
+    accent_soft: Color32::from_rgb(0xEB, 0xEB, 0xFB),
+    accent_soft_hover: Color32::from_rgb(0xDD, 0xDE, 0xF8),
+    accent_pressed_soft: Color32::from_rgb(0xCF, 0xD1, 0xF3),
+    primary_fill: Color32::from_rgb(0x53, 0x53, 0xD4),
+    primary_hover: Color32::from_rgb(0x45, 0x45, 0xBE),
+    primary_pressed: Color32::from_rgb(0x3A, 0x3A, 0xA6),
+    teal: Color32::from_rgb(0x0D, 0x8F, 0x83),
+    teal_soft: Color32::from_rgb(0xE0, 0xF5, 0xF1),
+    success: Color32::from_rgb(0x16, 0x8A, 0x3E),
+    success_bg: Color32::from_rgb(0xE8, 0xF7, 0xEC),
+    success_border: Color32::from_rgb(0xBB, 0xE2, 0xC7),
+    danger: Color32::from_rgb(0xC8, 0x2A, 0x2A),
+    danger_hover: Color32::from_rgb(0xE5, 0x4B, 0x4B),
+    danger_bg: Color32::from_rgb(0xFD, 0xE9, 0xE9),
+    danger_border: Color32::from_rgb(0xF3, 0xBF, 0xBF),
+    danger_soft_hover: Color32::from_rgb(0xFB, 0xD7, 0xD7),
+    danger_soft_pressed: Color32::from_rgb(0xF6, 0xC4, 0xC4),
+    danger_solid_pressed: Color32::from_rgb(0x9B, 0x1C, 0x1C),
+    warn: Color32::from_rgb(0x9A, 0x5B, 0x07),
+    warn_bg: Color32::from_rgb(0xFE, 0xF4, 0xD8),
+    warn_border: Color32::from_rgb(0xF0, 0xD9, 0x9A),
+    chip_bg: Color32::from_rgb(0xF1, 0xF2, 0xF8),
+    service_green: Color32::from_rgb(0x4A, 0xDE, 0x80),
+    tip_border: Color32::from_rgb(0xD6, 0xD8, 0xF5),
+    info_border: Color32::from_rgb(0xD2, 0xD5, 0xF4),
+    selection_bg: Color32::from_rgb(0xD9, 0xDA, 0xF8),
+    slider_track: Color32::from_rgb(0xE3, 0xE6, 0xF2),
+    slider_track_muted: Color32::from_rgb(0xEC, 0xEE, 0xF5),
+    slider_fill_muted: Color32::from_rgb(0xB4, 0xBA, 0xD0),
+    slider_ring_muted: Color32::from_rgb(0x9C, 0xA3, 0xBE),
+};
 
-pub const ACCENT: Color32 = Color32::from_rgb(0x53, 0x53, 0xD4);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x45, 0x45, 0xBE);
-pub const ACCENT_PRESSED: Color32 = Color32::from_rgb(0x3A, 0x3A, 0xA6);
-pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0x8B, 0x8D, 0xF0);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0xEB, 0xEB, 0xFB);
-pub const ACCENT_SOFT_HOVER: Color32 = Color32::from_rgb(0xDD, 0xDE, 0xF8);
+/// Thème sombre : fonds foncés, texte clair, mêmes repères que le thème clair.
+pub const DARK: Palette = Palette {
+    bg: Color32::from_rgb(0x10, 0x12, 0x1D),
+    sidebar_bg: Color32::from_rgb(0x0B, 0x0D, 0x18),
+    sidebar_card: Color32::from_rgb(0x15, 0x18, 0x2B),
+    sidebar_text: Color32::from_rgb(0xC3, 0xC8, 0xE0),
+    sidebar_muted: Color32::from_rgb(0x8D, 0x94, 0xB6),
+    sidebar_accent: Color32::from_rgb(0xA9, 0xAB, 0xFF),
+    surface: Color32::from_rgb(0x1A, 0x1D, 0x2E),
+    surface_hover: Color32::from_rgb(0x23, 0x27, 0x3D),
+    inset_bg: Color32::from_rgb(0x14, 0x17, 0x26),
+    faint_bg: Color32::from_rgb(0x16, 0x19, 0x27),
+    border: Color32::from_rgb(0x2A, 0x2F, 0x4A),
+    border_strong: Color32::from_rgb(0x3B, 0x42, 0x63),
+    text: Color32::from_rgb(0xEC, 0xEE, 0xF8),
+    text_muted: Color32::from_rgb(0xA9, 0xAF, 0xC9),
+    text_faint: Color32::from_rgb(0x86, 0x8C, 0xAC),
+    accent: Color32::from_rgb(0x9E, 0xA0, 0xFF),
+    accent_hover: Color32::from_rgb(0xB2, 0xB4, 0xFF),
+    accent_light: Color32::from_rgb(0xA5, 0xA7, 0xFF),
+    accent_soft: Color32::from_rgb(0x27, 0x2B, 0x52),
+    accent_soft_hover: Color32::from_rgb(0x31, 0x36, 0x6B),
+    accent_pressed_soft: Color32::from_rgb(0x3B, 0x41, 0x80),
+    primary_fill: Color32::from_rgb(0x5B, 0x5D, 0xE0),
+    primary_hover: Color32::from_rgb(0x6E, 0x70, 0xEC),
+    primary_pressed: Color32::from_rgb(0x4B, 0x4D, 0xC4),
+    teal: Color32::from_rgb(0x2D, 0xD4, 0xBF),
+    teal_soft: Color32::from_rgb(0x15, 0x3B, 0x3B),
+    success: Color32::from_rgb(0x4A, 0xDE, 0x80),
+    success_bg: Color32::from_rgb(0x16, 0x35, 0x24),
+    success_border: Color32::from_rgb(0x27, 0x6A, 0x42),
+    danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+    danger_hover: Color32::from_rgb(0xFC, 0xA5, 0xA5),
+    danger_bg: Color32::from_rgb(0x3D, 0x1D, 0x24),
+    danger_border: Color32::from_rgb(0x74, 0x33, 0x3D),
+    danger_soft_hover: Color32::from_rgb(0x4C, 0x23, 0x2C),
+    danger_soft_pressed: Color32::from_rgb(0x59, 0x29, 0x33),
+    danger_solid_pressed: Color32::from_rgb(0x9B, 0x1C, 0x1C),
+    warn: Color32::from_rgb(0xFB, 0xBF, 0x24),
+    warn_bg: Color32::from_rgb(0x3A, 0x2E, 0x15),
+    warn_border: Color32::from_rgb(0x6B, 0x53, 0x20),
+    chip_bg: Color32::from_rgb(0x27, 0x2B, 0x45),
+    service_green: Color32::from_rgb(0x4A, 0xDE, 0x80),
+    tip_border: Color32::from_rgb(0x3A, 0x3F, 0x6E),
+    info_border: Color32::from_rgb(0x3F, 0x45, 0x78),
+    selection_bg: Color32::from_rgb(0x3B, 0x41, 0x80),
+    slider_track: Color32::from_rgb(0x2C, 0x31, 0x50),
+    slider_track_muted: Color32::from_rgb(0x25, 0x29, 0x43),
+    slider_fill_muted: Color32::from_rgb(0x4E, 0x56, 0x78),
+    slider_ring_muted: Color32::from_rgb(0x5E, 0x66, 0x8C),
+};
 
-pub const TEAL: Color32 = Color32::from_rgb(0x0D, 0x8F, 0x83);
-pub const TEAL_SOFT: Color32 = Color32::from_rgb(0xE0, 0xF5, 0xF1);
+static DARK_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-pub const SUCCESS: Color32 = Color32::from_rgb(0x16, 0x8A, 0x3E);
-pub const SUCCESS_BG: Color32 = Color32::from_rgb(0xE8, 0xF7, 0xEC);
-pub const SUCCESS_BORDER: Color32 = Color32::from_rgb(0xBB, 0xE2, 0xC7);
+/// Vrai quand le thème sombre est actif.
+pub fn is_dark() -> bool {
+    DARK_ACTIVE.load(Ordering::Relaxed)
+}
 
-pub const DANGER: Color32 = Color32::from_rgb(0xC8, 0x2A, 0x2A);
-pub const DANGER_HOVER: Color32 = Color32::from_rgb(0xE5, 0x4B, 0x4B);
-pub const DANGER_BG: Color32 = Color32::from_rgb(0xFD, 0xE9, 0xE9);
-pub const DANGER_BORDER: Color32 = Color32::from_rgb(0xF3, 0xBF, 0xBF);
+/// Active le thème sombre (`true`) ou clair (`false`). Renvoie vrai si le
+/// thème a changé.
+pub fn set_dark(dark: bool) -> bool {
+    DARK_ACTIVE.swap(dark, Ordering::Relaxed) != dark
+}
 
-pub const WARN: Color32 = Color32::from_rgb(0x9A, 0x5B, 0x07);
-pub const WARN_BG: Color32 = Color32::from_rgb(0xFE, 0xF4, 0xD8);
-pub const WARN_BORDER: Color32 = Color32::from_rgb(0xF0, 0xD9, 0x9A);
+/// Palette du thème actif.
+pub fn palette() -> &'static Palette {
+    if is_dark() { &DARK } else { &LIGHT }
+}
 
-pub const CHIP_BG: Color32 = Color32::from_rgb(0xF1, 0xF2, 0xF8);
-pub const SERVICE_GREEN: Color32 = Color32::from_rgb(0x4A, 0xDE, 0x80);
+macro_rules! color_accessors {
+    ($($name:ident => $field:ident),* $(,)?) => {
+        $(
+            pub fn $name() -> Color32 {
+                palette().$field
+            }
+        )*
+    };
+}
 
-pub const SLIDER_TRACK: Color32 = Color32::from_rgb(0xE3, 0xE6, 0xF2);
-pub const SLIDER_TRACK_MUTED: Color32 = Color32::from_rgb(0xEC, 0xEE, 0xF5);
-pub const SLIDER_FILL_MUTED: Color32 = Color32::from_rgb(0xB4, 0xBA, 0xD0);
-pub const SLIDER_RING_MUTED: Color32 = Color32::from_rgb(0x9C, 0xA3, 0xBE);
+color_accessors!(
+    bg => bg,
+    sidebar_bg => sidebar_bg,
+    sidebar_card => sidebar_card,
+    sidebar_muted => sidebar_muted,
+    sidebar_accent => sidebar_accent,
+    surface => surface,
+    inset_bg => inset_bg,
+    border => border,
+    border_strong => border_strong,
+    text => text,
+    text_muted => text_muted,
+    text_faint => text_faint,
+    accent => accent,
+    accent_light => accent_light,
+    accent_soft => accent_soft,
+    teal => teal,
+    teal_soft => teal_soft,
+    success => success,
+    success_bg => success_bg,
+    success_border => success_border,
+    danger => danger,
+    danger_hover => danger_hover,
+    danger_bg => danger_bg,
+    danger_border => danger_border,
+    warn => warn,
+    warn_bg => warn_bg,
+    warn_border => warn_border,
+    chip_bg => chip_bg,
+    service_green => service_green,
+    tip_border => tip_border,
+    info_border => info_border,
+);
+
+/// Couleur de contraste (blanc ou encre foncée) lisible sur un fond coloré :
+/// utilisée pour les icônes blanches des pastilles et des messages.
+pub fn on_color(background: Color32) -> Color32 {
+    let [r, g, b, _] = background.to_array();
+    let luma = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
+    if luma > 138.0 {
+        Color32::from_rgb(0x14, 0x16, 0x24)
+    } else {
+        Color32::WHITE
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Style global
 // ---------------------------------------------------------------------------
 
 /// Applique la police, les tailles et les couleurs de base à tout le contexte egui.
+/// À rappeler après un changement de thème.
 pub fn install(ctx: &egui::Context) {
+    let p = palette();
     let mut style = (*ctx.global_style()).clone();
 
-    let mut visuals = egui::Visuals::light();
-    visuals.panel_fill = BG;
-    visuals.window_fill = CARD;
-    visuals.extreme_bg_color = Color32::from_rgb(0xF7, 0xF8, 0xFC);
-    visuals.faint_bg_color = Color32::from_rgb(0xF6, 0xF7, 0xFB);
-    visuals.override_text_color = Some(TEXT);
-    visuals.hyperlink_color = ACCENT;
-    visuals.selection.bg_fill = Color32::from_rgb(0xD9, 0xDA, 0xF8);
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-    visuals.warn_fg_color = WARN;
-    visuals.error_fg_color = DANGER;
+    let mut visuals = if is_dark() {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.panel_fill = p.bg;
+    visuals.window_fill = p.surface;
+    visuals.extreme_bg_color = p.inset_bg;
+    visuals.faint_bg_color = p.faint_bg;
+    visuals.override_text_color = Some(p.text);
+    visuals.hyperlink_color = p.accent;
+    visuals.selection.bg_fill = p.selection_bg;
+    visuals.selection.stroke = Stroke::new(1.0, p.accent);
+    visuals.warn_fg_color = p.warn;
+    visuals.error_fg_color = p.danger;
 
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    visuals.widgets.inactive.weak_bg_fill = CARD;
-    visuals.widgets.inactive.bg_fill = CARD;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    visuals.widgets.inactive.weak_bg_fill = p.surface;
+    visuals.widgets.inactive.bg_fill = p.surface;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
     visuals.widgets.inactive.expansion = 0.0;
 
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0xF5, 0xF6, 0xFC);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0xF5, 0xF6, 0xFC);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT_LIGHT);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.hovered.weak_bg_fill = p.surface_hover;
+    visuals.widgets.hovered.bg_fill = p.surface_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent_light);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
     visuals.widgets.hovered.expansion = 0.0;
 
-    visuals.widgets.active.weak_bg_fill = ACCENT_SOFT;
-    visuals.widgets.active.bg_fill = ACCENT_SOFT;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.active.weak_bg_fill = p.accent_soft;
+    visuals.widgets.active.bg_fill = p.accent_soft;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.active.corner_radius = CornerRadius::same(8);
     visuals.widgets.active.expansion = 0.0;
 
-    visuals.widgets.open.weak_bg_fill = CARD;
-    visuals.widgets.open.bg_fill = CARD;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.open.weak_bg_fill = p.surface;
+    visuals.widgets.open.bg_fill = p.surface;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, p.accent);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0, p.text);
     visuals.widgets.open.corner_radius = CornerRadius::same(8);
     visuals.widgets.open.expansion = 0.0;
 
@@ -112,7 +305,7 @@ pub fn install(ctx: &egui::Context) {
         offset: [0, 4],
         blur: 18,
         spread: 0,
-        color: Color32::from_black_alpha(32),
+        color: Color32::from_black_alpha(if is_dark() { 96 } else { 32 }),
     };
     visuals.window_shadow = shadow;
     visuals.popup_shadow = shadow;
@@ -157,26 +350,30 @@ pub fn card_shadow() -> Shadow {
         offset: [0, 2],
         blur: 8,
         spread: 0,
-        color: Color32::from_rgba_premultiplied(24, 28, 64, 10),
+        color: if is_dark() {
+            Color32::from_black_alpha(64)
+        } else {
+            Color32::from_rgba_premultiplied(24, 28, 64, 10)
+        },
     }
 }
 
-/// Carte blanche avec bordure fine, coins arrondis et ombre discrète.
+/// Carte avec bordure fine, coins arrondis et ombre discrète.
 pub fn card() -> Frame {
     Frame::NONE
-        .fill(CARD)
-        .stroke(Stroke::new(1.0, BORDER))
+        .fill(surface())
+        .stroke(Stroke::new(1.0, border()))
         .corner_radius(14)
         .inner_margin(Margin::same(18))
         .shadow(card_shadow())
 }
 
-pub fn section_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(15.0).strong().color(TEXT));
+pub fn section_title(ui: &mut Ui, title: &str) {
+    ui.label(RichText::new(title).size(15.0).strong().color(text()));
 }
 
 pub fn muted(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.5).color(TEXT_MUTED));
+    ui.label(RichText::new(text).size(12.5).color(text_muted()));
 }
 
 // ---------------------------------------------------------------------------
@@ -193,60 +390,82 @@ pub struct ButtonPalette {
     pub border_hover: Color32,
 }
 
-pub const PRIMARY: ButtonPalette = ButtonPalette {
-    fill: ACCENT,
-    hover: ACCENT_HOVER,
-    pressed: ACCENT_PRESSED,
-    text: Color32::WHITE,
-    border: ACCENT,
-    border_hover: ACCENT_HOVER,
-};
+/// Bouton principal (action conseillée).
+pub fn primary() -> ButtonPalette {
+    let p = palette();
+    ButtonPalette {
+        fill: p.primary_fill,
+        hover: p.primary_hover,
+        pressed: p.primary_pressed,
+        text: Color32::WHITE,
+        border: p.primary_fill,
+        border_hover: p.primary_hover,
+    }
+}
 
-pub const SECONDARY: ButtonPalette = ButtonPalette {
-    fill: CARD,
-    hover: Color32::from_rgb(0xF5, 0xF6, 0xFC),
-    pressed: ACCENT_SOFT,
-    text: TEXT,
-    border: BORDER_STRONG,
-    border_hover: ACCENT,
-};
+/// Bouton secondaire (fond de carte, bordure marquée).
+pub fn secondary() -> ButtonPalette {
+    let p = palette();
+    ButtonPalette {
+        fill: p.surface,
+        hover: p.surface_hover,
+        pressed: p.accent_soft,
+        text: p.text,
+        border: p.border_strong,
+        border_hover: p.accent,
+    }
+}
 
-pub const SOFT: ButtonPalette = ButtonPalette {
-    fill: ACCENT_SOFT,
-    hover: ACCENT_SOFT_HOVER,
-    pressed: Color32::from_rgb(0xCF, 0xD1, 0xF3),
-    text: ACCENT,
-    border: ACCENT_SOFT,
-    border_hover: ACCENT_LIGHT,
-};
+/// Bouton doux (fond teinté d'accent, sans bordure marquée).
+pub fn soft() -> ButtonPalette {
+    let p = palette();
+    ButtonPalette {
+        fill: p.accent_soft,
+        hover: p.accent_soft_hover,
+        pressed: p.accent_pressed_soft,
+        text: p.accent,
+        border: p.accent_soft,
+        border_hover: p.accent_light,
+    }
+}
 
 /// Bouton discret de la barre latérale sombre (texte clair sur fond foncé).
-pub const SIDEBAR_BUTTON: ButtonPalette = ButtonPalette {
+const SIDEBAR_BUTTON: ButtonPalette = ButtonPalette {
     fill: Color32::from_rgb(0x2C, 0x31, 0x52),
     hover: Color32::from_rgb(0x37, 0x3C, 0x64),
     pressed: Color32::from_rgb(0x41, 0x47, 0x76),
     text: Color32::from_rgb(0xE9, 0xEB, 0xF7),
     border: Color32::from_rgb(0x3A, 0x40, 0x66),
-    border_hover: SIDEBAR_ACCENT,
+    border_hover: Color32::from_rgb(0xA5, 0xA7, 0xFF),
 };
 
-pub const DANGER_SOFT: ButtonPalette = ButtonPalette {
-    fill: DANGER_BG,
-    hover: Color32::from_rgb(0xFB, 0xD7, 0xD7),
-    pressed: Color32::from_rgb(0xF6, 0xC4, 0xC4),
-    text: DANGER,
-    border: DANGER_BG,
-    border_hover: DANGER_BORDER,
-};
+/// Bouton de suppression discret (fond rouge clair).
+pub fn danger_soft() -> ButtonPalette {
+    let p = palette();
+    ButtonPalette {
+        fill: p.danger_bg,
+        hover: p.danger_soft_hover,
+        pressed: p.danger_soft_pressed,
+        text: p.danger,
+        border: p.danger_bg,
+        border_hover: p.danger_border,
+    }
+}
 
-pub const DANGER_SOLID: ButtonPalette = ButtonPalette {
-    fill: DANGER,
-    hover: DANGER_HOVER,
-    pressed: Color32::from_rgb(0x9B, 0x1C, 0x1C),
-    text: Color32::WHITE,
-    border: DANGER,
-    border_hover: DANGER_HOVER,
-};
+/// Bouton de suppression appuyé (fond rouge plein, texte blanc).
+pub fn danger_solid() -> ButtonPalette {
+    let p = palette();
+    let fill = Color32::from_rgb(0xC8, 0x2A, 0x2A);
+    let hover = Color32::from_rgb(0xE5, 0x4B, 0x4B);
+    ButtonPalette {
+        fill,
+        hover,
+        pressed: p.danger_solid_pressed,
+        text: Color32::WHITE,
+        border: fill,
+        border_hover: hover,
+    }
+}
 
 fn apply_palette(ui: &mut Ui, palette: ButtonPalette) {
     let widgets = &mut ui.style_mut().visuals.widgets;
@@ -317,9 +536,9 @@ pub fn pill(ui: &mut Ui, text: &str, bg: Color32, fg: Color32) {
 /// Pastille de résumé utilisée dans les cartes de profil.
 pub fn chip(ui: &mut Ui, text: &str, warning: bool) {
     let (bg, fg) = if warning {
-        (WARN_BG, WARN)
+        (warn_bg(), warn())
     } else {
-        (CHIP_BG, TEXT_MUTED)
+        (chip_bg(), text_muted())
     };
     // Le texte est mesuré à l'avance : la puce est un bloc unique (une seule
     // taille allouée) que `horizontal_wrapped` peut renvoyer à la ligne.
@@ -353,6 +572,7 @@ pub fn combo(
     current: Option<&str>,
 ) -> Option<Option<String>> {
     let mut chosen: Option<Option<String>> = None;
+    let p = palette();
     ui.scope(|ui| {
         let widgets = &mut ui.style_mut().visuals.widgets;
         for visual in [
@@ -361,17 +581,17 @@ pub fn combo(
             &mut widgets.active,
             &mut widgets.open,
         ] {
-            visual.bg_fill = CARD;
-            visual.weak_bg_fill = CARD;
+            visual.bg_fill = p.surface;
+            visual.weak_bg_fill = p.surface;
             visual.corner_radius = CornerRadius::same(9);
             visual.expansion = 0.0;
         }
         widgets.inactive.bg_stroke = Stroke::new(1.0, border_color);
-        widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT_LIGHT);
-        widgets.hovered.weak_bg_fill = Color32::from_rgb(0xF8, 0xF9, 0xFD);
-        widgets.active.weak_bg_fill = ACCENT_SOFT;
-        widgets.open.bg_stroke = Stroke::new(1.0, ACCENT);
-        widgets.open.weak_bg_fill = Color32::from_rgb(0xF8, 0xF9, 0xFD);
+        widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent_light);
+        widgets.hovered.weak_bg_fill = p.surface_hover;
+        widgets.active.weak_bg_fill = p.accent_soft;
+        widgets.open.bg_stroke = Stroke::new(1.0, p.accent);
+        widgets.open.weak_bg_fill = p.surface_hover;
 
         egui::ComboBox::from_id_salt(id_salt.to_string())
             .width(width)
@@ -418,6 +638,7 @@ pub fn volume_slider(
         .inner;
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let percent = percent.min(100);
+    let p = palette();
     let painter = ui.painter();
     let pad = 8.0;
     let track_left = rect.left() + pad;
@@ -429,15 +650,15 @@ pub fn volume_slider(
     let interacting = response.is_pointer_button_down_on() || response.dragged();
     let hovered = response.hovered();
     let focused = response.has_focus();
-    let track_bg = if muted { SLIDER_TRACK_MUTED } else { SLIDER_TRACK };
+    let track_bg = if muted { p.slider_track_muted } else { p.slider_track };
     painter.rect_filled(track_rect, CornerRadius::same(3), track_bg);
     if percent > 0 {
         let fill_color = if muted {
-            SLIDER_FILL_MUTED
+            p.slider_fill_muted
         } else if interacting || hovered {
-            ACCENT_HOVER
+            p.accent_hover
         } else {
-            ACCENT
+            p.accent
         };
         let fill_right = handle_x.clamp(track_left + 3.0, track_right);
         let fill = egui::Rect::from_min_max(track_rect.min, pos2(fill_right, track_rect.max.y));
@@ -451,11 +672,11 @@ pub fn volume_slider(
         7.0
     };
     let ring = if muted {
-        SLIDER_RING_MUTED
+        p.slider_ring_muted
     } else if interacting || hovered || focused {
-        ACCENT_HOVER
+        p.accent_hover
     } else {
-        ACCENT
+        p.accent
     };
     painter.circle(
         pos2(handle_x, mid_y),
@@ -516,12 +737,13 @@ pub fn mute_button(ui: &mut Ui, id_salt: &str, muted: bool) -> bool {
         } else {
             "Couper le son"
         });
+    let p = palette();
     let (bg, border, fg) = if muted {
-        (DANGER_BG, DANGER_BORDER, DANGER)
+        (p.danger_bg, p.danger_border, p.danger)
     } else if response.hovered() {
-        (SECONDARY.hover, ACCENT_LIGHT, TEXT)
+        (p.surface_hover, p.accent_light, p.text)
     } else {
-        (CARD, BORDER_STRONG, TEXT_MUTED)
+        (p.surface, p.border_strong, p.text_muted)
     };
     let painter = ui.painter();
     painter.rect(
@@ -545,6 +767,49 @@ pub fn mute_button(ui: &mut Ui, id_salt: &str, muted: bool) -> bool {
     response.clicked()
 }
 
+/// Interrupteur (case à bascule). Un clic change son état ; l'appelant lit
+/// `response.clicked()` pour appliquer le nouveau réglage.
+pub fn toggle_switch(ui: &mut Ui, id_salt: &str, on: bool) -> Response {
+    let (rect, response) = ui
+        .push_id(id_salt, |ui| {
+            ui.allocate_exact_size(vec2(46.0, 26.0), Sense::click())
+        })
+        .inner;
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let p = palette();
+    let track = if on {
+        if response.hovered() {
+            p.accent_hover
+        } else {
+            p.accent
+        }
+    } else if response.hovered() {
+        p.border_strong
+    } else {
+        p.border
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(13), track);
+    let knob_x = if on {
+        rect.right() - 13.0
+    } else {
+        rect.left() + 13.0
+    };
+    // Pastille blanche sur fond foncé (thème clair), encre foncée sur fond
+    // clair (bouton activé du thème sombre).
+    let knob = if on { on_color(track) } else { Color32::WHITE };
+    painter.circle_filled(pos2(knob_x, rect.center().y), 10.0, knob);
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(15),
+            Stroke::new(1.5, p.accent_light),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response
+}
+
 // ---------------------------------------------------------------------------
 // Icônes vectorielles
 // ---------------------------------------------------------------------------
@@ -557,6 +822,7 @@ pub enum IconKind {
     Grid,
     Sliders,
     Help,
+    Settings,
     Info,
     Check,
     Warning,
@@ -670,6 +936,23 @@ pub fn paint_icon(painter: &Painter, rect: egui::Rect, kind: IconKind, color: Co
                 color,
             );
         }
+        IconKind::Settings => {
+            // Engrenage : anneau, moyeu et huit dents.
+            let outer = w * 0.29;
+            painter.circle_stroke(rect.center(), outer, Stroke::new(stroke_w * 1.25, color));
+            painter.circle_filled(rect.center(), w * 0.11, color);
+            for i in 0..8 {
+                let angle = i as f32 * PI / 4.0;
+                let (sin, cos) = angle.sin_cos();
+                painter.line_segment(
+                    [
+                        pos2(cx + cos * outer * 0.94, cy + sin * outer * 0.94),
+                        pos2(cx + cos * w * 0.49, cy + sin * w * 0.49),
+                    ],
+                    Stroke::new((stroke_w * 1.35).max(1.8), color),
+                );
+            }
+        }
         IconKind::Info => {
             painter.circle_filled(rect.center(), w * 0.5, color);
             let white = Color32::WHITE;
@@ -736,6 +1019,7 @@ pub enum NavIcon {
     Dashboard,
     Profiles,
     Help,
+    Settings,
 }
 
 /// Ligne de navigation de la barre latérale. Renvoie `true` si elle est cliquée.
@@ -749,6 +1033,7 @@ pub fn nav_item(
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let hovered = response.hovered();
+    let p = palette();
     let painter = ui.painter();
 
     if selected {
@@ -757,7 +1042,7 @@ pub fn nav_item(
             pos2(rect.left(), rect.top() + 9.0),
             vec2(3.0, rect.height() - 18.0),
         );
-        painter.rect_filled(bar, CornerRadius::same(2), SIDEBAR_ACCENT);
+        painter.rect_filled(bar, CornerRadius::same(2), p.sidebar_accent);
     } else if hovered {
         painter.rect_filled(rect, CornerRadius::same(10), Color32::from_white_alpha(12));
     }
@@ -767,7 +1052,7 @@ pub fn nav_item(
     } else if hovered {
         Color32::from_rgb(0xE9, 0xEB, 0xF7)
     } else {
-        SIDEBAR_TEXT
+        p.sidebar_text
     };
     let icon_rect =
         egui::Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), vec2(17.0, 17.0));
@@ -775,6 +1060,7 @@ pub fn nav_item(
         NavIcon::Dashboard => IconKind::Grid,
         NavIcon::Profiles => IconKind::Sliders,
         NavIcon::Help => IconKind::Help,
+        NavIcon::Settings => IconKind::Settings,
     };
     paint_icon(painter, icon_rect, kind, fg);
     painter.text(
@@ -803,4 +1089,32 @@ pub fn nav_item(
         );
     }
     response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_theme_switches_palette() {
+        set_dark(false);
+        assert_eq!(text(), LIGHT.text);
+        assert_eq!(surface(), LIGHT.surface);
+        assert!(set_dark(true));
+        assert_eq!(text(), DARK.text);
+        assert_eq!(surface(), DARK.surface);
+        assert!(!set_dark(true));
+        assert!(set_dark(false));
+        assert_eq!(text(), LIGHT.text);
+    }
+
+    #[test]
+    fn icon_contrast_follows_background() {
+        // Fonds clairs (thème sombre) : encre foncée ; fonds foncés : blanc.
+        assert_eq!(on_color(DARK.accent_soft), Color32::WHITE);
+        assert_eq!(on_color(LIGHT.accent), Color32::WHITE);
+        assert_eq!(on_color(LIGHT.warn), Color32::WHITE);
+        assert_ne!(on_color(DARK.warn), Color32::WHITE);
+        assert_ne!(on_color(DARK.danger), Color32::WHITE);
+    }
 }

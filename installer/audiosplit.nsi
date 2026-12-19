@@ -15,7 +15,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !define APP_NAME "AudioSplit"
-!define APP_VERSION "2.0.1"
+!define APP_VERSION "2.1.0"
 !define APP_PUBLISHER "Warfare01"
 !define APP_EXE "audiosplit.exe"
 !define APP_URL "https://github.com/Warfare01/AudioSplit"
@@ -31,7 +31,7 @@ SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "2.0.1.0"
+VIProductVersion "2.1.0.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "Installateur d'AudioSplit"
 VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
@@ -68,7 +68,7 @@ VIAddVersionKey "OriginalFilename" "AudioSplit-${APP_VERSION}-setup.exe"
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_FINISHPAGE_TITLE "AudioSplit ${APP_VERSION} est installé"
-!define MUI_FINISHPAGE_TEXT "AudioSplit est installé dans :$\r$\n$INSTDIR$\r$\n$\r$\nUn raccourci a été créé dans le menu Démarrer. Pour désinstaller AudioSplit, utilisez Paramètres > Applications, ou le raccourci « Désinstaller AudioSplit » du menu Démarrer.$\r$\n$\r$\nFermer la fenêtre d'AudioSplit ne quitte pas l'application : elle reste active dans la zone de notification."
+!define MUI_FINISHPAGE_TEXT "AudioSplit est installé dans :$\r$\n$INSTDIR$\r$\n$\r$\nUn raccourci a été créé dans le menu Démarrer. Pour désinstaller AudioSplit, utilisez Paramètres > Applications, ou le raccourci « Désinstaller AudioSplit » du menu Démarrer.$\r$\n$\r$\nPar défaut, fermer la fenêtre d'AudioSplit ne quitte pas l'application : elle reste active dans la zone de notification. L'onglet Paramètres permet de changer le thème, le lancement avec Windows et ce comportement."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\audiosplit.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Lancer AudioSplit maintenant"
 !define MUI_FINISHPAGE_LINK "Page du projet sur GitHub"
@@ -209,6 +209,9 @@ Section "Uninstall"
 
   Delete "$DESKTOP\AudioSplit.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
+
+  ; Retirer aussi le lancement automatique éventuel (onglet Paramètres).
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AudioSplit"
 
   ; Proposer de supprimer les profils et réglages (en mode silencieux, ils
   ; sont conservés).

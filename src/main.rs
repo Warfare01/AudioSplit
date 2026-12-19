@@ -9,6 +9,7 @@ mod audio;
 mod config;
 mod hotkey;
 mod icon;
+mod system;
 mod tray;
 mod ui;
 
@@ -144,6 +145,15 @@ fn run_diagnostic() {
     println!("Build Windows : {}", audio::win::windows_build());
     println!("Fichier de réglages : {}", Config::path().display());
     println!("Raccourci du panneau rapide : {}", config.shortcut().label());
+    println!("Thème : {}", config.theme.label());
+    println!(
+        "Lancement avec Windows : {}",
+        if system::startup_enabled() {
+            "activé"
+        } else {
+            "désactivé"
+        }
+    );
 
     while Instant::now() < deadline {
         match worker.rx.recv_timeout(Duration::from_millis(250)) {

@@ -19,7 +19,7 @@ impl App {
 
         help_card(
             ui,
-            Some(theme::ACCENT_LIGHT),
+            Some(theme::accent_light()),
             "L'astuce des deux navigateurs",
             |ui| {
                 help_paragraph(
@@ -76,7 +76,7 @@ impl App {
         help_card(ui, None, "La zone de notification et les profils", |ui| {
             help_paragraph(
                 ui,
-                "Fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ».",
+                "Par défaut, fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ». L'onglet Paramètres permet de changer ce comportement.",
             );
             ui.add_space(6.0);
             help_paragraph(
@@ -86,14 +86,28 @@ impl App {
         });
         ui.add_space(12.0);
 
+        help_card(ui, None, "Les paramètres", |ui| {
+            help_paragraph(
+                ui,
+                "L'onglet Paramètres rassemble les réglages de l'application. La plupart sont enregistrés dans config.toml ; le lancement avec Windows est enregistré dans le registre de l'utilisateur. Les changements s'appliquent immédiatement.",
+            );
+            ui.add_space(8.0);
+            help_bullet(ui, "Thème : Clair, Sombre ou Système (AudioSplit suit alors le mode clair ou sombre de Windows). Le panneau rapide prend le même thème.");
+            help_bullet(ui, "Démarrage avec Windows : lance AudioSplit à l'ouverture de votre session, sans droits administrateur. Windows peut désactiver ce lancement dans le Gestionnaire des tâches, onglet « Applications au démarrage ».");
+            help_bullet(ui, "Fenêtre et zone de notification : fermer la fenêtre laisse AudioSplit actif dans la zone de notification, ou quitte complètement l'application si l'option est désactivée.");
+            help_bullet(ui, "Raccourci du panneau rapide : afficher le raccourci actuel, le changer ou revenir au raccourci par défaut.");
+            help_bullet(ui, "Fichier de réglages : afficher le chemin de config.toml et ouvrir son dossier.");
+        });
+        ui.add_space(12.0);
+
         help_card(
             ui,
-            Some(theme::ACCENT_LIGHT),
+            Some(theme::accent_light()),
             "Le panneau rapide et son raccourci",
             |ui| {
                 help_paragraph(
                     ui,
-                    "Le raccourci global Ctrl + Num 9 + Num 8 (maintenir Ctrl, puis appuyer sur 9 et 8 du pavé numérique) affiche ou masque un panneau collé au bord droit de l'écran, par-dessus les autres fenêtres. Il fonctionne aussi quand la fenêtre principale est masquée dans la zone de notification. Les autres applications reçoivent aussi ces touches : le raccourci n'en bloque aucune. Le bouton « Panneau rapide » de la fenêtre principale fait la même chose. Vous n'avez pas de pavé numérique ? Changez le raccourci depuis le bloc « Raccourci du panneau » du menu, à gauche, ou depuis le bas du panneau rapide.",
+                    "Le raccourci global Ctrl + Num 9 + Num 8 (maintenir Ctrl, puis appuyer sur 9 et 8 du pavé numérique) affiche ou masque un panneau collé au bord droit de l'écran, par-dessus les autres fenêtres. Il fonctionne aussi quand la fenêtre principale est masquée dans la zone de notification. Les autres applications reçoivent aussi ces touches : le raccourci n'en bloque aucune. Le bouton « Panneau rapide » de la fenêtre principale fait la même chose. Vous n'avez pas de pavé numérique ? Changez le raccourci depuis le bloc « Raccourci du panneau » du menu, à gauche, depuis l'onglet Paramètres, ou depuis le bas du panneau rapide.",
                 );
                 ui.add_space(6.0);
                 help_paragraph(
@@ -103,7 +117,7 @@ impl App {
                 ui.add_space(6.0);
                 help_paragraph(
                     ui,
-                    "Pour changer le raccourci : bloc « Raccourci du panneau » du menu (à gauche) ou carte en bas du panneau rapide, bouton « Changer ». Maintenez les touches du nouveau raccourci puis relâchez-les, par exemple Ctrl + Alt + P (aucun pavé numérique nécessaire). Échap ou « Annuler » annule. Il faut au moins Ctrl, Alt ou la touche Windows, et 4 touches au maximum. « Par défaut » remet Ctrl + Num 9 + Num 8.",
+                    "Pour changer le raccourci : bloc « Raccourci du panneau » du menu (à gauche), onglet Paramètres, ou carte en bas du panneau rapide, bouton « Changer ». Maintenez les touches du nouveau raccourci puis relâchez-les, par exemple Ctrl + Alt + P (aucun pavé numérique nécessaire). Échap ou « Annuler » annule. Il faut au moins Ctrl, Alt ou la touche Windows, et 4 touches au maximum. « Par défaut » remet Ctrl + Num 9 + Num 8.",
                 );
             },
         );
@@ -131,7 +145,7 @@ fn help_card(
 ) {
     let frame = match accent {
         Some(color) => Frame::NONE
-            .fill(theme::CARD)
+            .fill(theme::surface())
             .stroke(Stroke::new(1.0, color))
             .corner_radius(14)
             .inner_margin(Margin::same(18))
@@ -150,7 +164,7 @@ fn help_card(
                     RichText::new(heading)
                         .size(15.5)
                         .strong()
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
             });
         } else {
@@ -158,7 +172,7 @@ fn help_card(
                 RichText::new(heading)
                     .size(15.5)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             );
         }
         ui.add_space(8.0);
@@ -171,7 +185,7 @@ fn help_paragraph(ui: &mut Ui, text: &str) {
         egui::Label::new(
             RichText::new(text)
                 .size(13.0)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         )
         .wrap(),
     );
@@ -181,19 +195,19 @@ fn help_step(ui: &mut Ui, number: u32, text: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
         ui.painter()
-            .circle_filled(rect.center(), 11.0, theme::ACCENT_SOFT);
+            .circle_filled(rect.center(), 11.0, theme::accent_soft());
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             number.to_string(),
             egui::FontId::new(12.0, egui::FontFamily::Proportional),
-            theme::ACCENT,
+            theme::accent(),
         );
         ui.add(
             egui::Label::new(
                 RichText::new(text)
                     .size(13.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             )
             .wrap(),
         );
@@ -204,12 +218,12 @@ fn help_bullet(ui: &mut Ui, text: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(14.0, 18.0), egui::Sense::hover());
         ui.painter()
-            .circle_filled(rect.center(), 2.5, theme::ACCENT_LIGHT);
+            .circle_filled(rect.center(), 2.5, theme::accent_light());
         ui.add(
             egui::Label::new(
                 RichText::new(text)
                     .size(13.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             )
             .wrap(),
         );

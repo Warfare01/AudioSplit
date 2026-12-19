@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::hotkey::Shortcut;
 
@@ -20,6 +20,70 @@ pub const CONFIG_VERSION: u32 = 1;
 /// Longueur maximale d'un nom de profil (en caractères).
 pub const MAX_PROFILE_NAME: usize = 48;
 
+/// Thème de l'interface choisi dans l'onglet Paramètres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeChoice {
+    /// Thème clair (par défaut).
+    #[default]
+    Light,
+    /// Thème sombre.
+    Dark,
+    /// Suit le mode clair ou sombre choisi dans Windows.
+    System,
+}
+
+impl ThemeChoice {
+    /// Lit la valeur enregistrée dans le fichier de réglages. Une valeur
+    /// inconnue revient au thème clair sans rendre le fichier illisible.
+    pub fn parse(text: &str) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "dark" | "sombre" => Self::Dark,
+            "system" | "systeme" | "système" => Self::System,
+            _ => Self::Light,
+        }
+    }
+
+    /// Valeur écrite dans le fichier de réglages.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::System => "system",
+        }
+    }
+
+    /// Nom affiché dans l'interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Light => "Clair",
+            Self::Dark => "Sombre",
+            Self::System => "Système",
+        }
+    }
+
+    /// Vrai si le thème effectif est sombre (choix direct ou thème de Windows).
+    pub fn resolve_dark(self) -> bool {
+        match self {
+            Self::Light => false,
+            Self::Dark => true,
+            Self::System => crate::system::system_prefers_dark(),
+        }
+    }
+}
+
+impl Serialize for ThemeChoice {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeChoice {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Ok(Self::parse(&text))
+    }
+}
+
 /// Réglages complets de l'application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -30,6 +94,12 @@ pub struct Config {
     /// Raccourci clavier global du panneau rapide (« Ctrl+Num9+Num8 »…).
     #[serde(default = "default_panel_shortcut")]
     pub panel_shortcut: String,
+    /// Thème de l'interface.
+    #[serde(default)]
+    pub theme: ThemeChoice,
+    /// Fermer la fenêtre laisse AudioSplit actif dans la zone de notification.
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
     #[serde(default)]
     pub profiles: Vec<Profile>,
 }
@@ -42,12 +112,18 @@ fn default_panel_shortcut() -> String {
     Shortcut::default().format()
 }
 
+fn default_close_to_tray() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             version: CONFIG_VERSION,
             active_profile: None,
             panel_shortcut: default_panel_shortcut(),
+            theme: ThemeChoice::Light,
+            close_to_tray: true,
             profiles: Vec::new(),
         }
     }
@@ -84,16 +160,20 @@ pub struct ProfileApp {
 }
 
 impl Config {
-    /// Chemin du fichier de réglages : `%APPDATA%\AudioSplit\config.toml`.
-    pub fn path() -> PathBuf {
+    /// Dossier des réglages : `%APPDATA%\AudioSplit`.
+    pub fn dir() -> PathBuf {
         if let Some(appdata) = std::env::var_os("APPDATA") {
             let mut path = PathBuf::from(appdata);
             path.push(APP_DIR);
-            path.push(CONFIG_FILE);
             path
         } else {
-            std::env::temp_dir().join(APP_DIR).join(CONFIG_FILE)
+            std::env::temp_dir().join(APP_DIR)
         }
+    }
+
+    /// Chemin du fichier de réglages : `%APPDATA%\AudioSplit\config.toml`.
+    pub fn path() -> PathBuf {
+        Self::dir().join(CONFIG_FILE)
     }
 
     /// Charge les réglages. Renvoie aussi un éventuel avertissement en français
@@ -299,6 +379,8 @@ mod tests {
             version: CONFIG_VERSION,
             active_profile: Some("Jeu + navigateur".to_string()),
             panel_shortcut: default_panel_shortcut(),
+            theme: ThemeChoice::Dark,
+            close_to_tray: false,
             profiles: vec![Profile {
                 name: "Jeu + navigateur".to_string(),
                 default_output: Some("{0.0.0.00000000}.{out}".to_string()),
@@ -338,6 +420,8 @@ mod tests {
         sample_config().save_to(&path).expect("enregistrement");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("active_profile = \"Jeu + navigateur\""));
+        assert!(text.contains("theme = \"dark\""));
+        assert!(text.contains("close_to_tray = false"));
         assert!(text.contains("[[profiles]]"));
         assert!(text.contains("[[profiles.apps]]"));
         assert!(text.contains("exe = \"chrome.exe\""));
@@ -374,6 +458,8 @@ mod tests {
             version: 0,
             active_profile: Some("  autre  ".to_string()),
             panel_shortcut: "invalide".to_string(),
+            theme: ThemeChoice::Light,
+            close_to_tray: true,
             profiles: vec![
                 Profile {
                     name: "  Jeu  ".into(),
@@ -458,6 +544,38 @@ mod tests {
         assert_eq!(config.profiles.len(), 1);
         assert_eq!(config.profiles[0].apps[0].exe, "spotify.exe");
         assert_eq!(config.profiles[0].apps[0].output, None);
+        assert_eq!(config.theme, ThemeChoice::Light);
+        assert!(config.close_to_tray);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn theme_setting_is_read_and_invalid_value_falls_back() {
+        let path = temp_path("theme");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "theme = \"dark\"\nclose_to_tray = false\n").unwrap();
+        let (config, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(config.theme, ThemeChoice::Dark);
+        assert!(!config.close_to_tray);
+        // Valeur inconnue : thème clair, sans perdre le reste du fichier.
+        std::fs::write(&path, "theme = \"inconnu\"\n").unwrap();
+        let (config, warning) = Config::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(config.theme, ThemeChoice::Light);
+        assert!(config.close_to_tray);
+        // Enregistrement : valeurs en minuscules lisibles.
+        let config = Config {
+            theme: ThemeChoice::System,
+            ..Config::default()
+        };
+        config.save_to(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("theme = \"system\""));
+        assert!(text.contains("close_to_tray = true"));
+        let (loaded, _) = Config::load_from(&path);
+        assert_eq!(loaded.theme, ThemeChoice::System);
+        assert_eq!(loaded, config);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

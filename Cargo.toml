@@ -1,6 +1,6 @@
 [package]
 name = "audiosplit"
-version = "2.0.1"
+version = "2.1.0"
 edition = "2024"
 description = "Route le son et le micro de chaque application Windows vers l'appareil audio de votre choix."
 license = "GPL-3.0-or-later"
@@ -26,6 +26,7 @@ windows = { version = "0.101", features = [
     "Win32_System_Console",
     "Win32_System_LibraryLoader",
     "Win32_System_Com_StructuredStorage",
+    "Win32_Security",
     "Win32_System_Variant",
     "Win32_System_Registry",
     "Win32_UI_Shell",

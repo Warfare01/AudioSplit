@@ -5,6 +5,7 @@ pub mod dashboard;
 pub mod help;
 pub mod panel;
 pub mod profiles;
+pub mod settings;
 pub mod theme;
 
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ use egui::{
 use crate::audio::{
     AppAudio, Command, Flow, Notice, NoticeLevel, RouteWant, Snapshot, Worker, WorkerMessage,
 };
-use crate::config::{Config, Profile, ProfileApp};
+use crate::config::{Config, Profile, ProfileApp, ThemeChoice};
 use crate::hotkey::{HotkeyEvent, Hotkeys, Shortcut};
 use crate::icon;
 use crate::tray::Tray;
@@ -33,6 +34,7 @@ pub enum Page {
     Dashboard,
     Profiles,
     Help,
+    Settings,
 }
 
 /// Action demandée dans le contrôle du raccourci du panneau (bloc du menu ou
@@ -100,6 +102,12 @@ pub struct App {
     pub(crate) panel_visible: bool,
     /// Vrai pendant l'attente d'un nouveau raccourci clavier.
     pub(crate) shortcut_capture: bool,
+    /// Vrai si Windows lance AudioSplit à l'ouverture de la session.
+    pub(crate) startup_enabled: bool,
+    /// Vrai si la valeur de démarrage pointe vers l'exécutable courant.
+    pub(crate) startup_matches_exe: bool,
+    /// Dernière vérification du thème clair/sombre de Windows (mode Système).
+    pub(crate) theme_poll: Instant,
     pub(crate) _tray: Option<Tray>,
 }
 
@@ -113,6 +121,8 @@ impl App {
         tray: Option<Tray>,
         hotkeys: Option<Hotkeys>,
     ) -> Self {
+        let dark = config.theme.resolve_dark();
+        theme::set_dark(dark);
         theme::install(&cc.egui_ctx);
 
         let brand = icon::render_icon(96);
@@ -125,6 +135,9 @@ impl App {
             egui::TextureOptions::LINEAR,
         ));
 
+        let startup_enabled = crate::system::startup_enabled();
+        let startup_matches_exe =
+            startup_enabled && crate::system::startup_points_to_current_exe();
         let mut app = Self {
             worker_tx: worker.tx,
             worker_rx: worker.rx,
@@ -142,6 +155,9 @@ impl App {
             hotkeys,
             panel_visible: false,
             shortcut_capture: false,
+            startup_enabled,
+            startup_matches_exe,
+            theme_poll: Instant::now(),
             _tray: tray,
         };
 
@@ -669,7 +685,7 @@ impl App {
         let mut action = ShortcutAction::None;
 
         Frame::NONE
-            .fill(theme::SIDEBAR_CARD)
+            .fill(theme::sidebar_card())
             .corner_radius(12)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
@@ -681,12 +697,12 @@ impl App {
                         RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
                             .size(11.5)
                             .strong()
-                            .color(theme::SIDEBAR_ACCENT),
+                            .color(theme::sidebar_accent()),
                     );
                     ui.label(
                         RichText::new("Par exemple Ctrl + Alt + P. Échap annule.")
                             .size(11.0)
-                            .color(theme::SIDEBAR_MUTED),
+                            .color(theme::sidebar_muted()),
                     );
                     if theme::sidebar_button(ui, "Annuler").clicked() {
                         action = ShortcutAction::Cancel;
@@ -714,7 +730,7 @@ impl App {
                             "Raccourci global indisponible. Utilisez le bouton « Panneau rapide ».",
                         )
                         .size(11.0)
-                        .color(theme::SIDEBAR_MUTED),
+                        .color(theme::sidebar_muted()),
                     );
                     return;
                 }
@@ -722,7 +738,7 @@ impl App {
                 ui.label(
                     RichText::new("Affiche le panneau rapide.")
                         .size(11.0)
-                        .color(theme::SIDEBAR_MUTED),
+                        .color(theme::sidebar_muted()),
                 );
                 ui.horizontal(|ui| {
                     if theme::sidebar_button(ui, "Changer")
@@ -747,8 +763,13 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
+        let close_hint = if self._tray.is_some() && self.config.close_to_tray {
+            "Fermer la fenêtre laisse AudioSplit actif dans la zone de notification."
+        } else {
+            "Fermer la fenêtre quitte AudioSplit."
+        };
         let sidebar_frame = Frame::NONE
-            .fill(theme::SIDEBAR_BG)
+            .fill(theme::sidebar_bg())
             .inner_margin(Margin {
                 left: 16,
                 right: 16,
@@ -778,7 +799,7 @@ impl App {
                         ui.label(
                             RichText::new("Routage audio par application")
                                 .size(11.0)
-                                .color(theme::SIDEBAR_MUTED),
+                                .color(theme::sidebar_muted()),
                         );
                     });
                 });
@@ -788,7 +809,7 @@ impl App {
                     RichText::new("MENU")
                         .size(10.5)
                         .strong()
-                        .color(theme::SIDEBAR_MUTED),
+                        .color(theme::sidebar_muted()),
                 );
                 ui.add_space(6.0);
 
@@ -822,6 +843,16 @@ impl App {
                 ) {
                     self.page = Page::Help;
                 }
+                ui.add_space(2.0);
+                if theme::nav_item(
+                    ui,
+                    self.page == Page::Settings,
+                    theme::NavIcon::Settings,
+                    "Paramètres",
+                    None,
+                ) {
+                    self.page = Page::Settings;
+                }
 
                 // Raccourci du panneau rapide : rappelé dans le menu pour que
                 // chacun sache qu'il existe et puisse le changer (par exemple
@@ -831,7 +862,7 @@ impl App {
                     RichText::new("RACCOURCI DU PANNEAU")
                         .size(10.5)
                         .strong()
-                        .color(theme::SIDEBAR_MUTED),
+                        .color(theme::sidebar_muted()),
                 );
                 ui.add_space(6.0);
                 self.sidebar_shortcut_card(ui);
@@ -841,22 +872,20 @@ impl App {
                     ui.label(
                         RichText::new(format!("{APP_NAME} {APP_VERSION}"))
                             .size(11.0)
-                            .color(theme::SIDEBAR_MUTED),
+                            .color(theme::sidebar_muted()),
                     );
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(
-                            "Fermer la fenêtre laisse AudioSplit actif dans la zone de notification.",
-                        )
-                        .size(11.0)
-                        .color(theme::SIDEBAR_MUTED),
+                        RichText::new(close_hint)
+                            .size(11.0)
+                            .color(theme::sidebar_muted()),
                     );
                     ui.add_space(12.0);
 
                     let (dot_color, status) = if self.snapshot.updated_at.is_none() {
-                        (theme::SIDEBAR_MUTED, "Connexion au service audio…")
+                        (theme::sidebar_muted(), "Connexion au service audio…")
                     } else if self.snapshot.routing_supported {
-                        (theme::SERVICE_GREEN, "Service de routage actif")
+                        (theme::service_green(), "Service de routage actif")
                     } else {
                         (
                             Color32::from_rgb(0xFB, 0xBF, 0x24),
@@ -865,7 +894,7 @@ impl App {
                     };
 
                     Frame::NONE
-                        .fill(theme::SIDEBAR_CARD)
+                        .fill(theme::sidebar_card())
                         .corner_radius(12)
                         .inner_margin(Margin::same(12))
                         .show(ui, |ui| {
@@ -887,7 +916,7 @@ impl App {
                                                 egui::Label::new(
                                                     RichText::new(format!("Profil actif : {name}"))
                                                         .size(11.5)
-                                                        .color(theme::SIDEBAR_ACCENT),
+                                                        .color(theme::sidebar_accent()),
                                                 )
                                                 .truncate(),
                                             );
@@ -896,7 +925,7 @@ impl App {
                                             ui.label(
                                                 RichText::new("Aucun profil actif")
                                                     .size(11.5)
-                                                    .color(theme::SIDEBAR_MUTED),
+                                                    .color(theme::sidebar_muted()),
                                             );
                                         }
                                     }
@@ -921,14 +950,18 @@ impl App {
                 "Aide",
                 "La limite des onglets, l'astuce des deux navigateurs et le fonctionnement.",
             ),
+            Page::Settings => (
+                "Paramètres",
+                "Thème, lancement avec Windows et fermeture de la fenêtre.",
+            ),
         };
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(heading).size(25.0).strong().color(theme::TEXT));
-                ui.label(RichText::new(subtitle).size(13.5).color(theme::TEXT_MUTED));
+                ui.label(RichText::new(heading).size(25.0).strong().color(theme::text()));
+                ui.label(RichText::new(subtitle).size(13.5).color(theme::text_muted()));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::button_sized(ui, theme::SECONDARY, "Actualiser", vec2(0.0, 32.0))
+                if theme::button_sized(ui, theme::secondary(), "Actualiser", vec2(0.0, 32.0))
                     .clicked()
                 {
                     self.refresh();
@@ -942,7 +975,7 @@ impl App {
                 } else {
                     "Afficher ou masquer le panneau de droite.".to_string()
                 };
-                if theme::button_sized(ui, theme::SOFT, "Panneau rapide", vec2(0.0, 32.0))
+                if theme::button_sized(ui, theme::soft(), "Panneau rapide", vec2(0.0, 32.0))
                     .on_hover_text(panel_hint)
                     .clicked()
                 {
@@ -951,7 +984,7 @@ impl App {
                 ui.add_space(6.0);
                 let active = self.config.active_profile.clone();
                 if let Some(name) = active {
-                    if theme::button_sized(ui, theme::SOFT, "Désactiver", vec2(0.0, 32.0))
+                    if theme::button_sized(ui, theme::soft(), "Désactiver", vec2(0.0, 32.0))
                         .on_hover_text(
                             "Le profil reste enregistré, mais ne s'applique plus aux nouvelles applications.",
                         )
@@ -961,7 +994,7 @@ impl App {
                     }
                     ui.add_space(2.0);
                     Frame::NONE
-                        .fill(theme::ACCENT_SOFT)
+                        .fill(theme::accent_soft())
                         .corner_radius(99)
                         .inner_margin(Margin::symmetric(12, 5))
                         .show(ui, |ui| {
@@ -969,14 +1002,14 @@ impl App {
                                 RichText::new(format!("Profil actif : {name}"))
                                     .size(12.0)
                                     .strong()
-                                    .color(theme::ACCENT),
+                                    .color(theme::accent()),
                             );
                         });
                 } else {
                     ui.label(
                         RichText::new("Aucun profil actif")
                             .size(12.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
             });
@@ -992,77 +1025,78 @@ impl App {
         let overlay_w = (ctx.content_rect().width() - 44.0).clamp(260.0, 470.0);
         let frame_w = overlay_w - 24.0;
         let text_w = (frame_w - 22.0 - 20.0 - 3.0 * 8.0).clamp(160.0, 360.0);
+        // Largeur fixe et pile verticale simple : la zone ne couvre que les
+        // messages affichés et ne bloque pas les clics derrière elle.
         egui::Area::new(egui::Id::unique("audiosplit-toasts"))
             .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-22.0, -18.0))
             .order(egui::Order::Foreground)
             .interactable(true)
             .show(ctx, |ui| {
-                ui.set_max_width(overlay_w);
-                ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                    for (index, toast) in self.toasts.iter().enumerate().rev() {
-                        let (kind, accent, bg, border) = match toast.level {
-                            NoticeLevel::Success => (
-                                theme::IconKind::Check,
-                                theme::SUCCESS,
-                                theme::SUCCESS_BG,
-                                theme::SUCCESS_BORDER,
-                            ),
-                            NoticeLevel::Error => (
-                                theme::IconKind::Error,
-                                theme::DANGER,
-                                theme::DANGER_BG,
-                                theme::DANGER_BORDER,
-                            ),
-                            NoticeLevel::Info => (
-                                theme::IconKind::Info,
-                                theme::ACCENT,
-                                theme::ACCENT_SOFT,
-                                Color32::from_rgb(0xD2, 0xD5, 0xF4),
-                            ),
-                        };
-                        let mut close_clicked = false;
-                        Frame::NONE
-                            .fill(bg)
-                            .stroke(Stroke::new(1.0, border))
-                            .corner_radius(12)
-                            .inner_margin(Margin::symmetric(12, 10))
-                            .shadow(egui::Shadow {
-                                offset: [0, 3],
-                                blur: 12,
-                                spread: 0,
-                                color: Color32::from_black_alpha(26),
-                            })
-                            .show(ui, |ui| {
-                                ui.set_max_width(frame_w);
-                                // Ordre imposé de gauche à droite (icône, texte, fermeture),
-                                // même si la zone ancrée à droite hérite d'un sens inversé.
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    theme::icon_badge(
-                                        ui,
-                                        22.0,
-                                        accent,
-                                        Color32::WHITE,
-                                        kind,
-                                    );
-                                    ui.allocate_ui_with_layout(
-                                        vec2(text_w, 0.0),
-                                        Layout::top_down(Align::Min),
-                                        |ui| {
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(&toast.text)
-                                                        .size(13.0)
-                                                        .color(theme::TEXT),
-                                                )
-                                                .wrap(),
-                                            );
-                                        },
-                                    );
+                ui.set_width(overlay_w);
+                for (index, toast) in self.toasts.iter().enumerate().rev() {
+                    let (kind, accent, bg, border) = match toast.level {
+                        NoticeLevel::Success => (
+                            theme::IconKind::Check,
+                            theme::success(),
+                            theme::success_bg(),
+                            theme::success_border(),
+                        ),
+                        NoticeLevel::Error => (
+                            theme::IconKind::Error,
+                            theme::danger(),
+                            theme::danger_bg(),
+                            theme::danger_border(),
+                        ),
+                        NoticeLevel::Info => (
+                            theme::IconKind::Info,
+                            theme::accent(),
+                            theme::accent_soft(),
+                            theme::info_border(),
+                        ),
+                    };
+                    let mut close_clicked = false;
+                    Frame::NONE
+                        .fill(bg)
+                        .stroke(Stroke::new(1.0, border))
+                        .corner_radius(12)
+                        .inner_margin(Margin::symmetric(12, 10))
+                        .shadow(egui::Shadow {
+                            offset: [0, 3],
+                            blur: 12,
+                            spread: 0,
+                            color: Color32::from_black_alpha(26),
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(frame_w);
+                            ui.horizontal(|ui| {
+                                theme::icon_badge(
+                                    ui,
+                                    22.0,
+                                    accent,
+                                    theme::on_color(accent),
+                                    kind,
+                                );
+                                ui.allocate_ui_with_layout(
+                                    vec2(text_w, 0.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&toast.text)
+                                                    .size(13.0)
+                                                    .color(theme::text()),
+                                            )
+                                            .wrap(),
+                                        );
+                                    },
+                                );
+                                // Le bouton de fermeture occupe le bord droit.
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let close = ui.add(
                                         egui::Button::new(
                                             RichText::new("×")
                                                 .size(17.0)
-                                                .color(theme::TEXT_MUTED),
+                                                .color(theme::text_muted()),
                                         )
                                         .frame(false)
                                         .min_size(vec2(20.0, 20.0)),
@@ -1072,11 +1106,11 @@ impl App {
                                     }
                                 });
                             });
-                        if close_clicked {
-                            dismiss = Some(index);
-                        }
+                        });
+                    if close_clicked {
+                        dismiss = Some(index);
                     }
-                });
+                }
             });
         if let Some(index) = dismiss {
             if index < self.toasts.len() {
@@ -1099,9 +1133,23 @@ impl eframe::App for App {
         // demande de fermeture reçue fenêtre réduite ou masquée : eframe
         // n'exécute alors que `logic`. Sans icône de notification, on laisse
         // la fermeture aboutir pour ne pas laisser un processus invisible.
-        if self._tray.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+        // Si l'option « Fermer la fenêtre laisse AudioSplit actif » est désactivée,
+        // la fermeture suit son cours et l'application quitte.
+        if self._tray.is_some()
+            && self.config.close_to_tray
+            && ctx.input(|i| i.viewport().close_requested())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
+        // En mode Système, on suit le changement clair/sombre de Windows.
+        if self.config.theme == ThemeChoice::System {
+            if self.theme_poll.elapsed() >= Duration::from_millis(1500) {
+                self.theme_poll = Instant::now();
+                self.sync_system_theme(ctx);
+            }
+            ctx.request_repaint_after(Duration::from_millis(1500));
         }
 
         if ctx.input(|i| i.key_pressed(egui::Key::R) && i.modifiers.command) {
@@ -1120,7 +1168,7 @@ impl eframe::App for App {
 
         self.sidebar(ui);
 
-        let central_frame = Frame::NONE.fill(theme::BG).inner_margin(Margin {
+        let central_frame = Frame::NONE.fill(theme::bg()).inner_margin(Margin {
             left: 28,
             right: 28,
             top: 22,
@@ -1140,6 +1188,7 @@ impl eframe::App for App {
                             Page::Dashboard => self.dashboard_page(ui),
                             Page::Profiles => self.profiles_page(ui),
                             Page::Help => self.help_page(ui),
+                            Page::Settings => self.settings_page(ui),
                         }
                         ui.add_space(14.0);
                     });

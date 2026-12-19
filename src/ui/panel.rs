@@ -123,7 +123,7 @@ impl App {
 
         // --- En-tête sombre (marque, titre, fermeture)
         let header_frame = Frame::NONE
-            .fill(theme::SIDEBAR_BG)
+            .fill(theme::sidebar_bg())
             .inner_margin(Margin {
                 left: 14,
                 right: 10,
@@ -154,7 +154,7 @@ impl App {
                         ui.label(
                             RichText::new("Panneau rapide")
                                 .size(11.0)
-                                .color(theme::SIDEBAR_MUTED),
+                                .color(theme::sidebar_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -167,8 +167,8 @@ impl App {
 
         // --- Pied fixe (ouverture de la fenêtre principale, version)
         let footer_frame = Frame::NONE
-            .fill(theme::CARD)
-            .stroke(Stroke::new(1.0, theme::BORDER))
+            .fill(theme::surface())
+            .stroke(Stroke::new(1.0, theme::border()))
             .inner_margin(Margin::symmetric(14, 9));
         egui::Panel::bottom("audiosplit-panel-footer")
             .resizable(false)
@@ -176,7 +176,7 @@ impl App {
             .frame(footer_frame)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if theme::button_sized(ui, theme::SOFT, "Ouvrir AudioSplit", vec2(0.0, 32.0))
+                    if theme::button_sized(ui, theme::soft(), "Ouvrir AudioSplit", vec2(0.0, 32.0))
                         .on_hover_text("Afficher la fenêtre principale d'AudioSplit.")
                         .clicked()
                     {
@@ -186,14 +186,14 @@ impl App {
                         ui.label(
                             RichText::new(format!("{APP_NAME} {APP_VERSION}"))
                                 .size(11.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     });
                 });
             });
 
         // --- Contenu défilant
-        let central_frame = Frame::NONE.fill(theme::BG);
+        let central_frame = Frame::NONE.fill(theme::bg());
         egui::CentralPanel::default()
             .frame(central_frame)
             .show(ui, |ui| {
@@ -268,7 +268,7 @@ impl App {
             ui.horizontal(|ui| {
                 theme::section_title(ui, "Volume des sorties");
                 if rows.len() > 1 {
-                    theme::pill(ui, &rows.len().to_string(), theme::CHIP_BG, theme::TEXT_MUTED);
+                    theme::pill(ui, &rows.len().to_string(), theme::chip_bg(), theme::text_muted());
                 }
             });
             if rows.is_empty() {
@@ -281,7 +281,7 @@ impl App {
                     ui.add_space(6.0);
                     let (rect, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+                    ui.painter().rect_filled(rect, 0.0, theme::border());
                     ui.add_space(6.0);
                 }
                 panel_volume_row(ui, row, volume_change, mute_toggle);
@@ -305,7 +305,7 @@ impl App {
                 RichText::new("Sortie par défaut")
                     .size(12.0)
                     .strong()
-                    .color(theme::ACCENT),
+                    .color(theme::accent()),
             );
             if let Some(id) = dashboard::default_device_combo(
                 ui,
@@ -321,7 +321,7 @@ impl App {
                 RichText::new("Entrée par défaut (micro)")
                     .size(12.0)
                     .strong()
-                    .color(theme::TEAL),
+                    .color(theme::teal()),
             );
             if let Some(id) =
                 dashboard::default_device_combo(ui, "panel-default-input", width, &devices, Flow::Input)
@@ -347,10 +347,10 @@ impl App {
                 RichText::new("Applications")
                     .size(16.0)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             );
             if !apps.is_empty() {
-                theme::pill(ui, &apps.len().to_string(), theme::ACCENT_SOFT, theme::ACCENT);
+                theme::pill(ui, &apps.len().to_string(), theme::accent_soft(), theme::accent());
             }
         });
         ui.add_space(4.0);
@@ -362,7 +362,7 @@ impl App {
                     RichText::new("Aucune application audio détectée")
                         .size(13.5)
                         .strong()
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
                 theme::muted(
                     ui,
@@ -377,8 +377,8 @@ impl App {
         let mut app_mute: Option<(String, bool)> = None;
         for app in &apps {
             Frame::NONE
-                .fill(theme::CARD)
-                .stroke(Stroke::new(1.0, theme::BORDER))
+                .fill(theme::surface())
+                .stroke(Stroke::new(1.0, theme::border()))
                 .corner_radius(12)
                 .inner_margin(Margin::same(12))
                 .shadow(theme::card_shadow())
@@ -402,7 +402,7 @@ impl App {
                                     RichText::new(&app.info.name)
                                         .size(13.5)
                                         .strong()
-                                        .color(theme::TEXT),
+                                        .color(theme::text()),
                                 )
                                 .truncate(),
                             );
@@ -411,15 +411,15 @@ impl App {
                                     egui::Label::new(
                                         RichText::new(&app.info.exe)
                                             .size(11.0)
-                                            .color(theme::TEXT_FAINT),
+                                            .color(theme::text_faint()),
                                     )
                                     .truncate(),
                                 );
                                 if app.is_playing() {
-                                    dashboard::status_dot(ui, theme::ACCENT, "Son");
+                                    dashboard::status_dot(ui, theme::accent(), "Son");
                                 }
                                 if app.is_recording() {
-                                    dashboard::status_dot(ui, theme::TEAL, "Micro");
+                                    dashboard::status_dot(ui, theme::teal(), "Micro");
                                 }
                             });
                         });
@@ -430,7 +430,7 @@ impl App {
                         RichText::new("Sortie (son)")
                             .size(11.5)
                             .strong()
-                            .color(theme::ACCENT),
+                            .color(theme::accent()),
                     );
                     if let Some(choice) = dashboard::app_route_combo(
                         ui,
@@ -446,7 +446,7 @@ impl App {
                         RichText::new("Entrée (micro)")
                             .size(11.5)
                             .strong()
-                            .color(theme::TEAL),
+                            .color(theme::teal()),
                     );
                     if let Some(choice) = dashboard::app_route_combo(
                         ui,
@@ -468,7 +468,7 @@ impl App {
                                 RichText::new("Volume (son)")
                                     .size(11.5)
                                     .strong()
-                                    .color(theme::ACCENT),
+                                    .color(theme::accent()),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if theme::mute_button(
@@ -484,9 +484,9 @@ impl App {
                                         .size(12.5)
                                         .strong()
                                         .color(if muted {
-                                            theme::TEXT_FAINT
+                                            theme::text_faint()
                                         } else {
-                                            theme::TEXT
+                                            theme::text()
                                         }),
                                 );
                             });
@@ -505,12 +505,12 @@ impl App {
                             RichText::new("Volume (son)")
                                 .size(11.5)
                                 .strong()
-                                .color(theme::ACCENT),
+                                .color(theme::accent()),
                         );
                         ui.label(
                             RichText::new("Réglable quand l'application joue du son.")
                                 .size(11.5)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     }
                 });
@@ -552,8 +552,8 @@ impl App {
                     theme::pill(
                         ui,
                         &format!("Actif : {}", shorten(name, 18)),
-                        theme::ACCENT_SOFT,
-                        theme::ACCENT,
+                        theme::accent_soft(),
+                        theme::accent(),
                     );
                 }
             });
@@ -561,8 +561,8 @@ impl App {
             // Confirmation avant de supprimer un profil.
             if let Some(name) = &pending_delete {
                 Frame::NONE
-                    .fill(theme::DANGER_BG)
-                    .stroke(Stroke::new(1.0, theme::DANGER_BORDER))
+                    .fill(theme::danger_bg())
+                    .stroke(Stroke::new(1.0, theme::danger_border()))
                     .corner_radius(10)
                     .inner_margin(Margin::symmetric(10, 8))
                     .show(ui, |ui| {
@@ -571,20 +571,20 @@ impl App {
                             RichText::new(format!("Supprimer le profil « {name} » ?"))
                                 .size(12.5)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::text()),
                         );
                         ui.label(
                             RichText::new(
                                 "Action définitive. Les applications gardent leur routage actuel.",
                             )
                             .size(11.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         );
                         ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             if theme::button_sized(
                                 ui,
-                                theme::DANGER_SOLID,
+                                theme::danger_solid(),
                                 "Supprimer",
                                 vec2(0.0, 30.0),
                             )
@@ -592,7 +592,7 @@ impl App {
                             {
                                 confirm_delete = true;
                             }
-                            if theme::button_sized(ui, theme::SECONDARY, "Annuler", vec2(0.0, 30.0))
+                            if theme::button_sized(ui, theme::secondary(), "Annuler", vec2(0.0, 30.0))
                                 .clicked()
                             {
                                 cancel_delete = true;
@@ -612,7 +612,7 @@ impl App {
                 if profile_name_field(ui, &mut self.profile_name_input, edit_w) {
                     save_profile = true;
                 }
-                if theme::button_sized(ui, theme::PRIMARY, "Enregistrer", vec2(button_w, 36.0))
+                if theme::button_sized(ui, theme::primary(), "Enregistrer", vec2(button_w, 36.0))
                     .clicked()
                 {
                     save_profile = true;
@@ -627,7 +627,7 @@ impl App {
 
             ui.add_space(4.0);
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-            ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+            ui.painter().rect_filled(rect, 0.0, theme::border());
             ui.add_space(4.0);
 
             for profile in &profiles {
@@ -651,19 +651,19 @@ impl App {
                                     RichText::new(&profile.name)
                                         .size(13.0)
                                         .strong()
-                                        .color(theme::TEXT),
+                                        .color(theme::text()),
                                 )
                                 .truncate(),
                             );
                             if is_active {
-                                theme::pill(ui, "Actif", theme::ACCENT_SOFT, theme::ACCENT);
+                                theme::pill(ui, "Actif", theme::accent_soft(), theme::accent());
                             }
                         },
                     );
                     let palette = if is_active {
-                        theme::SECONDARY
+                        theme::secondary()
                     } else {
-                        theme::PRIMARY
+                        theme::primary()
                     };
                     let label = if is_active { "Réappliquer" } else { "Appliquer" };
                     if theme::button_sized(ui, palette, label, vec2(apply_w, 32.0)).clicked() {
@@ -671,7 +671,7 @@ impl App {
                     }
                     if theme::button_sized(
                         ui,
-                        theme::DANGER_SOFT,
+                        theme::danger_soft(),
                         "Supprimer",
                         vec2(delete_w, 32.0),
                     )
@@ -682,7 +682,7 @@ impl App {
                 });
             }
             if active.is_some()
-                && theme::button(ui, theme::SOFT, "Désactiver le profil actif").clicked()
+                && theme::button(ui, theme::soft(), "Désactiver le profil actif").clicked()
             {
                 deactivate = true;
             }
@@ -727,8 +727,8 @@ impl App {
 
             if capturing {
                 Frame::NONE
-                    .fill(theme::ACCENT_SOFT)
-                    .stroke(Stroke::new(1.0, theme::ACCENT_LIGHT))
+                    .fill(theme::accent_soft())
+                    .stroke(Stroke::new(1.0, theme::accent_light()))
                     .corner_radius(9)
                     .inner_margin(Margin::symmetric(10, 8))
                     .show(ui, |ui| {
@@ -737,22 +737,22 @@ impl App {
                             RichText::new("Appuyez sur le nouveau raccourci, puis relâchez les touches.")
                                 .size(12.5)
                                 .strong()
-                                .color(theme::ACCENT),
+                                .color(theme::accent()),
                         );
                         ui.label(
                             RichText::new("Par exemple Ctrl + Alt + P. Échap annule.")
                                 .size(11.5)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                 ui.horizontal(|ui| {
-                    if theme::button_sized(ui, theme::SOFT, "Annuler", vec2(0.0, 30.0)).clicked() {
+                    if theme::button_sized(ui, theme::soft(), "Annuler", vec2(0.0, 30.0)).clicked() {
                         action = ShortcutAction::Cancel;
                     }
                     ui.label(
                         RichText::new("Au moins Ctrl, Alt ou la touche Windows.")
                             .size(11.5)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 });
             } else {
@@ -779,7 +779,7 @@ impl App {
                                     RichText::new(shortcut.label())
                                         .size(13.5)
                                         .strong()
-                                        .color(theme::TEXT),
+                                        .color(theme::text()),
                                 )
                                 .truncate(),
                             )
@@ -790,7 +790,7 @@ impl App {
                         },
                     );
                     if hook_available {
-                        if theme::button_sized(ui, theme::SECONDARY, "Changer", vec2(change_w, 30.0))
+                        if theme::button_sized(ui, theme::secondary(), "Changer", vec2(change_w, 30.0))
                             .on_hover_text(
                                 "Choisir un autre raccourci, par exemple Ctrl + Alt + P si vous n'avez pas de pavé numérique.",
                             )
@@ -799,7 +799,7 @@ impl App {
                             action = ShortcutAction::Begin;
                         }
                         if shortcut != default
-                            && theme::button_sized(ui, theme::SOFT, "Par défaut", vec2(reset_w, 30.0))
+                            && theme::button_sized(ui, theme::soft(), "Par défaut", vec2(reset_w, 30.0))
                                 .on_hover_text("Revenir à Ctrl + Num 9 + Num 8.")
                                 .clicked()
                         {
@@ -813,7 +813,7 @@ impl App {
                             "Le raccourci clavier global n'est pas disponible. Utilisez le bouton « Panneau rapide » de la fenêtre principale.",
                         )
                         .size(12.0)
-                        .color(theme::WARN),
+                        .color(theme::warn()),
                     );
                 }
             }
@@ -836,9 +836,9 @@ fn panel_volume_row(
     mute_toggle: &mut Option<(String, bool)>,
 ) {
     let (badge_bg, badge_fg, kind) = if row.muted {
-        (theme::DANGER_BG, theme::DANGER, theme::IconKind::SpeakerMuted)
+        (theme::danger_bg(), theme::danger(), theme::IconKind::SpeakerMuted)
     } else {
-        (theme::ACCENT_SOFT, theme::ACCENT, theme::IconKind::Speaker)
+        (theme::accent_soft(), theme::accent(), theme::IconKind::Speaker)
     };
     ui.horizontal(|ui| {
         theme::icon_badge(ui, 32.0, badge_bg, badge_fg, kind);
@@ -857,7 +857,7 @@ fn panel_volume_row(
                         RichText::new(&row.name)
                             .size(13.0)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     )
                     .truncate(),
                 );
@@ -865,13 +865,13 @@ fn panel_volume_row(
                     ui.label(
                         RichText::new("Sortie par défaut de Windows")
                             .size(10.5)
-                            .color(theme::ACCENT),
+                            .color(theme::accent()),
                     );
                 } else {
                     ui.label(
                         RichText::new("Sortie audio")
                             .size(10.5)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
             },
@@ -886,13 +886,13 @@ fn panel_volume_row(
                             .size(12.5)
                             .strong()
                             .color(if row.muted {
-                                theme::TEXT_FAINT
+                                theme::text_faint()
                             } else {
-                                theme::TEXT
+                                theme::text()
                             }),
                     );
                 } else {
-                    ui.label(RichText::new("—").size(12.5).color(theme::TEXT_FAINT));
+                    ui.label(RichText::new("—").size(12.5).color(theme::text_faint()));
                 }
             },
         );
@@ -907,7 +907,7 @@ fn panel_volume_row(
                 ui.painter(),
                 inner,
                 theme::IconKind::SpeakerMuted,
-                theme::BORDER_STRONG,
+                theme::border_strong(),
             );
         }
     });
@@ -925,7 +925,7 @@ fn panel_volume_row(
         ui.label(
             RichText::new("Volume non réglable sur cet appareil")
                 .size(11.5)
-                .color(theme::TEXT_FAINT),
+                .color(theme::text_faint()),
         );
     }
 }

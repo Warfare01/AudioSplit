@@ -62,8 +62,8 @@ impl App {
                         theme::icon_badge(
                             ui,
                             38.0,
-                            theme::ACCENT_SOFT,
-                            theme::ACCENT,
+                            theme::accent_soft(),
+                            theme::accent(),
                             theme::IconKind::Speaker,
                         );
                         ui.add_space(2.0);
@@ -72,12 +72,12 @@ impl App {
                                 RichText::new("Sortie par défaut")
                                     .size(13.5)
                                     .strong()
-                                    .color(theme::TEXT),
+                                    .color(theme::text()),
                             );
                             ui.label(
                                 RichText::new("Son système, jeux, musique")
                                     .size(11.5)
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
                     });
@@ -97,7 +97,7 @@ impl App {
                         egui::pos2(rect.center().x, rect.top() + 6.0),
                         egui::pos2(rect.center().x, rect.bottom() - 6.0),
                     ],
-                    Stroke::new(1.0, theme::BORDER),
+                    Stroke::new(1.0, theme::border()),
                 );
                 ui.add_space(gap);
 
@@ -108,8 +108,8 @@ impl App {
                         theme::icon_badge(
                             ui,
                             38.0,
-                            theme::TEAL_SOFT,
-                            theme::TEAL,
+                            theme::teal_soft(),
+                            theme::teal(),
                             theme::IconKind::Mic,
                         );
                         ui.add_space(2.0);
@@ -118,12 +118,12 @@ impl App {
                                 RichText::new("Entrée par défaut")
                                     .size(13.5)
                                     .strong()
-                                    .color(theme::TEXT),
+                                    .color(theme::text()),
                             );
                             ui.label(
                                 RichText::new("Micro des appels et enregistrements")
                                     .size(11.5)
-                                    .color(theme::TEXT_MUTED),
+                                    .color(theme::text_muted()),
                             );
                         });
                     });
@@ -186,7 +186,7 @@ impl App {
             ui.horizontal(|ui| {
                 theme::section_title(ui, "Volume des sorties");
                 if rows.len() > 1 {
-                    theme::pill(ui, &rows.len().to_string(), theme::CHIP_BG, theme::TEXT_MUTED);
+                    theme::pill(ui, &rows.len().to_string(), theme::chip_bg(), theme::text_muted());
                 }
             });
             theme::muted(
@@ -205,7 +205,7 @@ impl App {
                 if index > 0 {
                     ui.add_space(7.0);
                     let (rect, _) = ui.allocate_exact_size(vec2(row_w, 1.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0.0, theme::BORDER);
+                    ui.painter().rect_filled(rect, 0.0, theme::border());
                     ui.add_space(7.0);
                 }
                 let (volume, muted) = output_volume_row(ui, row, name_w, slider_w);
@@ -239,16 +239,16 @@ impl App {
                 RichText::new("Applications")
                     .size(17.0)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             );
             if !apps.is_empty() {
-                theme::pill(ui, &apps.len().to_string(), theme::ACCENT_SOFT, theme::ACCENT);
+                theme::pill(ui, &apps.len().to_string(), theme::accent_soft(), theme::accent());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new("Les changements s'appliquent immédiatement")
                         .size(12.0)
-                        .color(theme::TEXT_FAINT),
+                        .color(theme::text_faint()),
                 );
             });
         });
@@ -284,7 +284,7 @@ impl App {
                         RichText::new("Application")
                             .size(11.5)
                             .strong()
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // Les deux blocs sont espacés de 8 px par l'espacement
@@ -297,7 +297,7 @@ impl App {
                                     RichText::new("Entrée (micro)")
                                         .size(11.5)
                                         .strong()
-                                        .color(theme::TEAL),
+                                        .color(theme::teal()),
                                 );
                             },
                         );
@@ -309,7 +309,7 @@ impl App {
                                     RichText::new("Sortie (son)")
                                         .size(11.5)
                                         .strong()
-                                        .color(theme::ACCENT),
+                                        .color(theme::accent()),
                                 );
                             },
                         );
@@ -323,8 +323,8 @@ impl App {
         let mut app_mute: Option<(String, bool)> = None;
         for app in &apps {
             Frame::NONE
-                .fill(theme::CARD)
-                .stroke(Stroke::new(1.0, theme::BORDER))
+                .fill(theme::surface())
+                .stroke(Stroke::new(1.0, theme::border()))
                 .corner_radius(12)
                 .inner_margin(Margin {
                     left: 14,
@@ -360,7 +360,7 @@ impl App {
                                             RichText::new(&app.info.name)
                                                 .size(14.5)
                                                 .strong()
-                                                .color(theme::TEXT),
+                                                .color(theme::text()),
                                         )
                                         .truncate(),
                                     );
@@ -369,15 +369,15 @@ impl App {
                                             egui::Label::new(
                                                 RichText::new(&app.info.exe)
                                                     .size(11.5)
-                                                    .color(theme::TEXT_FAINT),
+                                                    .color(theme::text_faint()),
                                             )
                                             .truncate(),
                                         );
                                         if app.is_playing() {
-                                            status_dot(ui, theme::ACCENT, "Son en cours");
+                                            status_dot(ui, theme::accent(), "Son en cours");
                                         }
                                         if app.is_recording() {
-                                            status_dot(ui, theme::TEAL, "Micro actif");
+                                            status_dot(ui, theme::teal(), "Micro actif");
                                         }
                                     });
                                 });
@@ -440,9 +440,9 @@ impl App {
                                             .size(13.0)
                                             .strong()
                                             .color(if muted {
-                                                theme::TEXT_FAINT
+                                                theme::text_faint()
                                             } else {
-                                                theme::TEXT
+                                                theme::text()
                                             }),
                                     );
                                 },
@@ -453,7 +453,7 @@ impl App {
                         ui.label(
                             RichText::new("Volume réglable quand l'application joue du son.")
                                 .size(11.5)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     }
                 });
@@ -480,8 +480,8 @@ impl App {
                 theme::icon_badge(
                     ui,
                     64.0,
-                    theme::ACCENT_SOFT,
-                    theme::ACCENT,
+                    theme::accent_soft(),
+                    theme::accent(),
                     theme::IconKind::Speaker,
                 );
                 ui.add_space(10.0);
@@ -489,17 +489,17 @@ impl App {
                     RichText::new("Aucune application audio détectée")
                         .size(16.0)
                         .strong()
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
                 ui.label(
                     RichText::new(
                         "Lancez une vidéo, un jeu ou un appel : l'application apparaîtra ici en quelques secondes.",
                     )
                     .size(13.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
                 ui.add_space(10.0);
-                if theme::button(ui, theme::SECONDARY, "Actualiser maintenant").clicked() {
+                if theme::button(ui, theme::secondary(), "Actualiser maintenant").clicked() {
                     refresh_clicked = true;
                 }
                 ui.add_space(14.0);
@@ -513,8 +513,8 @@ impl App {
     fn browser_tip_banner(&mut self, ui: &mut Ui) {
         let mut open_help = false;
         Frame::NONE
-            .fill(theme::ACCENT_SOFT)
-            .stroke(Stroke::new(1.0, Color32::from_rgb(0xD6, 0xD8, 0xF5)))
+            .fill(theme::accent_soft())
+            .stroke(Stroke::new(1.0, theme::tip_border()))
             .corner_radius(12)
             .inner_margin(Margin::symmetric(14, 12))
             .show(ui, |ui| {
@@ -523,8 +523,8 @@ impl App {
                     theme::icon_badge(
                         ui,
                         30.0,
-                        theme::ACCENT,
-                        Color32::WHITE,
+                        theme::accent(),
+                        theme::on_color(theme::accent()),
                         theme::IconKind::Info,
                     );
                     ui.add_space(2.0);
@@ -536,7 +536,7 @@ impl App {
                             RichText::new("Un onglet = toute une application")
                                 .size(13.5)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::text()),
                         );
                         ui.add(
                             egui::Label::new(
@@ -544,13 +544,13 @@ impl App {
                                     "Windows ne sépare pas les onglets d'un même navigateur. Pour envoyer YouTube sur les écouteurs et Netflix sur le casque en même temps, utilisez deux navigateurs : par exemple Chrome et Edge (ou Firefox).",
                                 )
                                 .size(12.5)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                             )
                             .wrap(),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::button_sized(ui, theme::PRIMARY, "Voir l'aide", vec2(0.0, 32.0))
+                        if theme::button_sized(ui, theme::primary(), "Voir l'aide", vec2(0.0, 32.0))
                             .clicked()
                         {
                             open_help = true;
@@ -586,9 +586,9 @@ fn output_volume_row(
     let mut muted = None;
     ui.horizontal(|ui| {
         let (badge_bg, badge_fg, kind) = if row.muted {
-            (theme::DANGER_BG, theme::DANGER, theme::IconKind::SpeakerMuted)
+            (theme::danger_bg(), theme::danger(), theme::IconKind::SpeakerMuted)
         } else {
-            (theme::ACCENT_SOFT, theme::ACCENT, theme::IconKind::Speaker)
+            (theme::accent_soft(), theme::accent(), theme::IconKind::Speaker)
         };
         theme::icon_badge(ui, 34.0, badge_bg, badge_fg, kind);
         ui.add_space(2.0);
@@ -603,7 +603,7 @@ fn output_volume_row(
                         RichText::new(&row.name)
                             .size(13.5)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     )
                     .truncate(),
                 );
@@ -611,13 +611,13 @@ fn output_volume_row(
                     ui.label(
                         RichText::new("Sortie par défaut de Windows")
                             .size(11.0)
-                            .color(theme::ACCENT),
+                            .color(theme::accent()),
                     );
                 } else {
                     ui.label(
                         RichText::new("Sortie audio")
                             .size(11.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::text_faint()),
                     );
                 }
             },
@@ -643,7 +643,7 @@ fn output_volume_row(
                 ui.painter(),
                 inner,
                 theme::IconKind::SpeakerMuted,
-                theme::BORDER_STRONG,
+                theme::border_strong(),
             );
             ui.allocate_ui_with_layout(
                 vec2(slider_w, 24.0),
@@ -653,7 +653,7 @@ fn output_volume_row(
                         egui::Label::new(
                             RichText::new("Volume non réglable sur cet appareil")
                                 .size(12.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         )
                         .truncate(),
                     );
@@ -670,13 +670,13 @@ fn output_volume_row(
                             .size(13.0)
                             .strong()
                             .color(if row.muted {
-                                theme::TEXT_FAINT
+                                theme::text_faint()
                             } else {
-                                theme::TEXT
+                                theme::text()
                             }),
                     );
                 } else {
-                    ui.label(RichText::new("—").size(13.0).color(theme::TEXT_FAINT));
+                    ui.label(RichText::new("—").size(13.0).color(theme::text_faint()));
                 }
             },
         );
@@ -690,8 +690,8 @@ fn output_volume_row(
 
 fn warning_banner(ui: &mut Ui, text: &str) {
     Frame::NONE
-        .fill(theme::WARN_BG)
-        .stroke(Stroke::new(1.0, theme::WARN_BORDER))
+        .fill(theme::warn_bg())
+        .stroke(Stroke::new(1.0, theme::warn_border()))
         .corner_radius(12)
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
@@ -700,12 +700,12 @@ fn warning_banner(ui: &mut Ui, text: &str) {
                 theme::icon_badge(
                     ui,
                     24.0,
-                    theme::WARN,
-                    Color32::WHITE,
+                    theme::warn(),
+                    theme::on_color(theme::warn()),
                     theme::IconKind::Warning,
                 );
                 ui.add(
-                    egui::Label::new(RichText::new(text).size(13.0).color(theme::WARN)).wrap(),
+                    egui::Label::new(RichText::new(text).size(13.0).color(theme::warn())).wrap(),
                 );
             });
         });
@@ -722,8 +722,8 @@ pub(crate) fn default_device_combo(
     let current = devices.default_id(flow);
     if list.is_empty() {
         Frame::NONE
-            .fill(Color32::from_rgb(0xF7, 0xF8, 0xFC))
-            .stroke(Stroke::new(1.0, theme::BORDER))
+            .fill(theme::inset_bg())
+            .stroke(Stroke::new(1.0, theme::border()))
             .corner_radius(9)
             .inner_margin(Margin::symmetric(10, 8))
             .show(ui, |ui| {
@@ -731,7 +731,7 @@ pub(crate) fn default_device_combo(
                 ui.label(
                     RichText::new("Aucun appareil détecté")
                         .size(13.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             });
         return None;
@@ -749,8 +749,8 @@ pub(crate) fn default_device_combo(
         salt,
         width,
         &selected,
-        theme::TEXT,
-        theme::BORDER_STRONG,
+        theme::text(),
+        theme::border_strong(),
         &options,
         current,
     )?;
@@ -802,15 +802,15 @@ pub(crate) fn app_route_combo(
                 Some(name) => format!("Par défaut · {}", shorten(name, 22)),
                 None => "Par défaut (Windows)".to_string(),
             },
-            theme::TEXT,
-            theme::BORDER_STRONG,
+            theme::text(),
+            theme::border_strong(),
         ),
         Some(id) => match devices.find(flow, id) {
-            Some(device) => (device.name.clone(), theme::TEXT, theme::BORDER_STRONG),
+            Some(device) => (device.name.clone(), theme::text(), theme::border_strong()),
             None => (
                 "Appareil introuvable (débranché ?)".to_string(),
-                theme::DANGER,
-                theme::DANGER_HOVER,
+                theme::danger(),
+                theme::danger_hover(),
             ),
         },
     };
@@ -839,7 +839,7 @@ pub(crate) fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
     ui.label(
         RichText::new(text)
             .size(11.0)
-            .color(theme::TEXT_MUTED),
+            .color(theme::text_muted()),
     );
 }
 

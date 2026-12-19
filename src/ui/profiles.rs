@@ -2,7 +2,7 @@
 //! le réappliquer ou le supprimer (avec confirmation).
 
 use eframe::egui;
-use egui::{Align, Color32, FontFamily, FontId, Frame, Layout, Margin, RichText, Stroke, Ui, vec2};
+use egui::{Align, FontFamily, FontId, Frame, Layout, Margin, RichText, Stroke, Ui, vec2};
 
 use super::theme;
 use super::{shorten, App, Page};
@@ -24,7 +24,7 @@ impl App {
                 RichText::new("Vos profils")
                     .size(16.0)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             );
             ui.label(
                 RichText::new(format!(
@@ -32,7 +32,7 @@ impl App {
                     self.config.profiles.len()
                 ))
                 .size(12.0)
-                .color(theme::TEXT_FAINT),
+                .color(theme::text_faint()),
             );
         });
         ui.add_space(6.0);
@@ -51,15 +51,15 @@ impl App {
 
             let frame = if is_active {
                 Frame::NONE
-                    .fill(theme::CARD)
-                    .stroke(Stroke::new(1.6, theme::ACCENT))
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.6, theme::accent()))
                     .corner_radius(14)
                     .inner_margin(Margin::same(16))
                     .shadow(theme::card_shadow())
             } else {
                 Frame::NONE
-                    .fill(theme::CARD)
-                    .stroke(Stroke::new(1.0, theme::BORDER))
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.0, theme::border()))
                     .corner_radius(14)
                     .inner_margin(Margin::same(16))
                     .shadow(theme::card_shadow())
@@ -72,21 +72,21 @@ impl App {
                         RichText::new(&profile.name)
                             .size(15.5)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     );
                     if is_active {
-                        theme::pill(ui, "Actif", theme::ACCENT_SOFT, theme::ACCENT);
+                        theme::pill(ui, "Actif", theme::accent_soft(), theme::accent());
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::button(ui, theme::DANGER_SOFT, "Supprimer").clicked() {
+                        if theme::button(ui, theme::danger_soft(), "Supprimer").clicked() {
                             ask_delete = Some(profile.name.clone());
                         }
                         ui.add_space(2.0);
                         if is_active {
-                            if theme::button(ui, theme::SECONDARY, "Réappliquer").clicked() {
+                            if theme::button(ui, theme::secondary(), "Réappliquer").clicked() {
                                 apply = Some(profile.name.clone());
                             }
-                        } else if theme::button(ui, theme::PRIMARY, "Appliquer").clicked() {
+                        } else if theme::button(ui, theme::primary(), "Appliquer").clicked() {
                             apply = Some(profile.name.clone());
                         }
                     });
@@ -127,7 +127,7 @@ impl App {
                         ui.label(
                             RichText::new("Profil vide")
                                 .size(12.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::text_faint()),
                         );
                     }
                 });
@@ -150,8 +150,8 @@ impl App {
         let mut cancel = false;
         let mut confirm = false;
         Frame::NONE
-            .fill(theme::DANGER_BG)
-            .stroke(Stroke::new(1.0, theme::DANGER_BORDER))
+            .fill(theme::danger_bg())
+            .stroke(Stroke::new(1.0, theme::danger_border()))
             .corner_radius(12)
             .inner_margin(Margin::symmetric(14, 12))
             .show(ui, |ui| {
@@ -160,8 +160,8 @@ impl App {
                     theme::icon_badge(
                         ui,
                         26.0,
-                        theme::DANGER,
-                        Color32::WHITE,
+                        theme::danger(),
+                        theme::on_color(theme::danger()),
                         theme::IconKind::Warning,
                     );
                     ui.vertical(|ui| {
@@ -169,22 +169,22 @@ impl App {
                             RichText::new(format!("Supprimer le profil « {name} » ?"))
                                 .size(14.0)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::text()),
                         );
                         ui.label(
                             RichText::new(
                                 "Cette action est définitive. Les applications gardent leur routage actuel.",
                             )
                             .size(12.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::text_muted()),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::button(ui, theme::DANGER_SOLID, "Supprimer").clicked() {
+                        if theme::button(ui, theme::danger_solid(), "Supprimer").clicked() {
                             confirm = true;
                         }
                         ui.add_space(2.0);
-                        if theme::button(ui, theme::SECONDARY, "Annuler").clicked() {
+                        if theme::button(ui, theme::secondary(), "Annuler").clicked() {
                             cancel = true;
                         }
                     });
@@ -217,7 +217,7 @@ impl App {
                 }
                 if theme::button_sized(
                     ui,
-                    theme::PRIMARY,
+                    theme::primary(),
                     "Enregistrer le profil",
                     vec2(button_w, 38.0),
                 )
@@ -230,7 +230,7 @@ impl App {
             ui.label(
                 RichText::new(format!("Fichier des profils : {path}"))
                     .size(11.0)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::text_faint()),
             );
         });
         if save_clicked {
@@ -247,8 +247,8 @@ impl App {
                 theme::icon_badge(
                     ui,
                     60.0,
-                    theme::ACCENT_SOFT,
-                    theme::ACCENT,
+                    theme::accent_soft(),
+                    theme::accent(),
                     theme::IconKind::Sliders,
                 );
                 ui.add_space(8.0);
@@ -256,17 +256,17 @@ impl App {
                     RichText::new("Aucun profil enregistré")
                         .size(16.0)
                         .strong()
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
                 ui.label(
                     RichText::new(
                         "Réglez la sortie et le micro de vos applications dans le tableau de bord, puis enregistrez la combinaison ici. Exemple : « Jeu + navigateur ».",
                     )
                     .size(13.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
                 );
                 ui.add_space(10.0);
-                if theme::button(ui, theme::SOFT, "Aller au tableau de bord").clicked() {
+                if theme::button(ui, theme::soft(), "Aller au tableau de bord").clicked() {
                     go_dashboard = true;
                 }
                 ui.add_space(14.0);
@@ -286,13 +286,13 @@ pub(crate) fn profile_name_field(ui: &mut Ui, input: &mut String, width: f32) ->
             .hint_text("Nom du profil, ex. « Jeu + navigateur »")
             .desired_width(width)
             .font(FontId::new(14.0, FontFamily::Proportional))
-            .text_color(theme::TEXT)
+            .text_color(theme::text())
             .frame(
                 // La marge interne est portée par le cadre : quand un cadre
                 // personnalisé est fourni, `.margin()` est ignoré.
                 Frame::NONE
-                    .fill(theme::CARD)
-                    .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.0, theme::border_strong()))
                     .corner_radius(9)
                     .inner_margin(Margin::symmetric(12, 9)),
             ),

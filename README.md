@@ -69,10 +69,17 @@ casque pour le jeu.
   raccourci. Le menu de la fenêtre principale (barre latérale) affiche aussi le
   raccourci et permet de le changer, par exemple pour Ctrl + Alt + P si vous
   n'avez pas de pavé numérique.
+- **Paramètres** : un onglet pour choisir le thème (**Clair**, **Sombre** ou
+  **Système**, qui suit le mode clair/sombre de Windows), lancer AudioSplit à
+  l'ouverture de Windows, choisir si fermer la fenêtre laisse l'application
+  dans la zone de notification, changer le raccourci du panneau et ouvrir le
+  dossier des réglages. Le panneau rapide suit le thème choisi.
 - **Tableau de bord** : une seule fenêtre, chaque application avec ses deux
-  menus (sortie et entrée), une page Profils et une page Aide.
-- **Zone de notification** : fermer la fenêtre ne quitte pas l'application ;
-  elle continue de router le son et d'appliquer le profil actif.
+  menus (sortie et entrée), une page Profils, une page Aide et une page
+  Paramètres.
+- **Zone de notification** : par défaut, fermer la fenêtre ne quitte pas
+  l'application ; elle continue de router le son et d'appliquer le profil
+  actif. Ce comportement se change dans l'onglet Paramètres.
 - **Sans droits administrateur**, sans compte, sans réseau. Un **installateur Windows** est fourni (choix du dossier d'installation) ; l'exécutable seul fonctionne aussi, sans installation.
 
 ---
@@ -96,18 +103,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.0.1-setup.exe` se trouve :
+L'installateur `AudioSplit-2.1.0-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.0.1 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.1.0 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.0.1-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.1.0-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.0.1-setup.exe`.
+1. Lancez `AudioSplit-2.1.0-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -142,7 +149,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.0.1-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.1.0-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -192,7 +199,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.0.1-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.1.0-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -219,11 +226,11 @@ Options en ligne de commande :
 | Option | Effet |
 | --- | --- |
 | *(aucune)* | Ouvre l'interface graphique. |
-| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, appareils (avec leur volume pour les sorties), applications actives, leurs routages et leur volume. Ne modifie rien. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, thème, lancement avec Windows, appareils (avec leur volume pour les sorties), applications actives, leurs routages et leur volume. Ne modifie rien. |
 | `--version` (ou `-V`) | Affiche le numéro de version. |
 
-Astuce : pour lancer AudioSplit au démarrage de Windows, placez un raccourci
-vers `audiosplit.exe` dans le dossier `shell:startup` (touche Windows + R).
+Pour lancer AudioSplit à l'ouverture de Windows, activez l'option dans
+l'onglet **Paramètres** (aucun raccourci à créer à la main).
 
 ---
 
@@ -282,13 +289,14 @@ apparaître.
   chaque application), **Profils** (enregistrer, appliquer, réappliquer,
   supprimer, désactiver), la carte compacte **Raccourci du panneau** et le
   bouton **« Ouvrir AudioSplit »**. La croix **✕** ferme le panneau.
-- **Changer le raccourci** : bloc « Raccourci du panneau » du menu ou carte en
-  bas du panneau rapide, bouton **Changer** ; maintenez les touches du nouveau
-  raccourci (par exemple Ctrl + Alt + P) puis relâchez-les. **Échap** ou
-  **Annuler** annule. Règles : au moins **Ctrl**, **Alt** ou la **touche
-  Windows** ; de 1 à 4 touches ; Échap est réservé ; Ctrl + Alt + Suppr est
-  réservé par Windows. Le bouton **« Par défaut »** remet Ctrl + Num 9 + Num 8.
-  Le nouveau raccourci est enregistré dans `config.toml` et actif immédiatement.
+- **Changer le raccourci** : bloc « Raccourci du panneau » du menu, onglet
+  **Paramètres**, ou carte en bas du panneau rapide, bouton **Changer** ;
+  maintenez les touches du nouveau raccourci (par exemple Ctrl + Alt + P) puis
+  relâchez-les. **Échap** ou **Annuler** annule. Règles : au moins **Ctrl**,
+  **Alt** ou la **touche Windows** ; de 1 à 4 touches ; Échap est réservé ;
+  Ctrl + Alt + Suppr est réservé par Windows. Le bouton **« Par défaut »**
+  remet Ctrl + Num 9 + Num 8. Le nouveau raccourci est enregistré dans
+  `config.toml` et actif immédiatement.
 - Si Windows refuse le raccourci global, un message le signale au démarrage ;
   le panneau reste accessible par le bouton « Panneau rapide ».
 
@@ -323,20 +331,55 @@ Les profils sont stockés dans `%APPDATA%\AudioSplit\config.toml`.
 
 ### Zone de notification
 
-- Le bouton **Fermer (×)** de la fenêtre **masque** AudioSplit : l'application
-  reste dans la zone de notification et continue de router le son et
-  d'appliquer le profil actif.
+- Par défaut, le bouton **Fermer (×)** de la fenêtre **masque** AudioSplit :
+  l'application reste dans la zone de notification et continue de router le son
+  et d'appliquer le profil actif. L'option se change dans l'onglet
+  **Paramètres** ; désactivée, fermer la fenêtre quitte complètement
+  l'application.
 - **Clic gauche** sur l'icône : rouvre la fenêtre.
 - **Clic droit** : menu « Ouvrir AudioSplit » et « Quitter AudioSplit ».
 - « Quitter » arrête complètement l'application (les réglages sont déjà
   enregistrés à chaque changement).
+
+### Paramètres
+
+Page **Paramètres** (menu de gauche) :
+
+- **Apparence** : trois thèmes au choix, appliqués immédiatement à toute
+  l'interface, panneau rapide compris :
+  - **Clair** : fonds clairs et texte foncé (thème par défaut) ;
+  - **Sombre** : fonds foncés et texte clair ;
+  - **Système** : AudioSplit suit le mode clair ou sombre de Windows
+    (Paramètres > Personnalisation > Couleurs) et le change tout seul quand
+    Windows change. Le thème choisi est enregistré dans `config.toml`
+    (`theme = "light"`, `"dark"` ou `"system"`).
+- **Démarrage avec Windows** : l'interrupteur « Lancer AudioSplit à l'ouverture
+  de Windows » ajoute (ou retire) la valeur `AudioSplit` dans la clé du
+  registre de l'utilisateur courant
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Aucun droit
+  administrateur n'est demandé. Windows peut désactiver ce lancement dans le
+  Gestionnaire des tâches, onglet « Applications au démarrage ». Si vous
+  déplacez l'application, désactivez puis réactivez l'option pour enregistrer
+  le nouveau chemin (un message le signale).
+- **Fenêtre et zone de notification** : l'interrupteur « Fermer la fenêtre
+  laisse AudioSplit actif dans la zone de notification » (activé par défaut).
+  Désactivé, le bouton × quitte complètement AudioSplit : le raccourci du
+  panneau et le profil actif s'arrêtent ; les routages déjà choisis restent
+  mémorisés par Windows. Option enregistrée dans `config.toml`
+  (`close_to_tray = false`).
+- **Raccourci du panneau rapide** : affiche le raccourci actuel, avec les
+  boutons **Changer** et **Par défaut** (même réglage que le bloc du menu et la
+  carte du panneau rapide).
+- **Fichier de réglages** : affiche le chemin de `config.toml`, le nombre de
+  profils enregistrés et le bouton **Ouvrir le dossier** (ouvre le dossier
+  `%APPDATA%\AudioSplit` dans l'Explorateur Windows).
 
 ### Raccourcis
 
 | Raccourci | Action |
 | --- | --- |
 | Ctrl+R | Actualiser la liste des appareils et des applications. |
-| Ctrl + Num 9 + Num 8 (pavé numérique) | Afficher ou masquer le panneau rapide. Raccourci global modifiable par le menu de la fenêtre principale ou le panneau rapide (bouton « Changer »). |
+| Ctrl + Num 9 + Num 8 (pavé numérique) | Afficher ou masquer le panneau rapide. Raccourci global modifiable par le menu de la fenêtre principale, l'onglet Paramètres ou le panneau rapide (bouton « Changer »). |
 
 Pendant la capture d'un nouveau raccourci, Échap annule la modification.
 
@@ -446,15 +489,18 @@ Remarques :
 | Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
 | Volume de chaque sortie (curseur et muet) | Mémorisé par **Windows** (volume général de l'appareil, le même que dans le mélangeur de volume). Il reste actif quand AudioSplit est fermé. |
 | Volume de chaque application (curseur et muet) | Réglé sur les sessions de lecture en cours via **Windows** (même réglage que le mélangeur de volume par application). Il n'est pas enregistré dans les profils. |
-| Profils, profil actif et raccourci du panneau rapide | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
+| Profils, profil actif, raccourci du panneau rapide, thème et option de fermeture | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
+| Lancement à l'ouverture de Windows | Registre de l'utilisateur courant : `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valeur `AudioSplit` (créée seulement si l'option est activée dans Paramètres). |
 
-Le fichier de configuration est créé au premier enregistrement d'un profil ou
-d'un raccourci. Exemple :
+Le fichier de configuration est créé au premier enregistrement d'un profil, d'un
+réglage ou d'une option. Exemple :
 
 ```toml
 version = 1
 active_profile = "Jeu + navigateur"
 panel_shortcut = "Ctrl+Num9+Num8"
+theme = "light"
+close_to_tray = true
 
 [[profiles]]
 name = "Jeu + navigateur"
@@ -478,6 +524,12 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 - `panel_shortcut` est le raccourci du panneau rapide, au format
   `Modificateurs+Touches` (`Ctrl+Num9+Num8` par défaut). Un texte inconnu ou
   invalide est remplacé par le raccourci par défaut au chargement.
+- `theme` vaut `light` (clair, par défaut), `dark` (sombre) ou `system` (suit
+  Windows). Une valeur inconnue revient au thème clair sans rendre le fichier
+  illisible.
+- `close_to_tray` (`true` par défaut) : fermer la fenêtre laisse AudioSplit
+  actif dans la zone de notification ; à `false`, fermer la fenêtre quitte
+  l'application.
 - Si le fichier est illisible ou invalide, AudioSplit le met de côté
   (`config.toml.invalide`) et repart sur des réglages vides avec un message
   d'avertissement. Les valeurs incohérentes (profil actif inexistant, doublons)
@@ -520,8 +572,10 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   (même masqué dans la zone de notification) ; il doit contenir Ctrl, Alt ou
   la touche Windows, et Échap est réservé pour annuler la capture. Les autres
   applications reçoivent aussi ces touches : le raccourci n'en bloque aucune.
-- **Démarrage automatique** : non intégré ; utilisez un raccourci dans
-  `shell:startup`.
+- **Démarrage automatique** : l'option de l'onglet Paramètres ajoute une entrée
+  dans le registre de l'utilisateur courant ; Windows peut la désactiver dans
+  le Gestionnaire des tâches. Les thèmes à couleurs libres ne sont pas
+  proposés (seulement Clair, Sombre et Système).
 - **Non inclus** (hors périmètre) : mélangeur avancé (égaliseur, effets,
   mixage), streaming réseau, versions macOS ou Linux.
 - **Extension** : nécessite un navigateur Chromium 116 ou plus (Chrome, Edge,
@@ -550,6 +604,8 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 | « Le routage par application de Windows 11 n'a pas pu être ouvert (code 0x…). » | Interface de routage indisponible. | Mettez Windows à jour ; redémarrez le service audio Windows. |
 | « Impossible de joindre le service audio de Windows (code 0x…). » | Service audio arrêté ou périphériques absents. | Vérifiez que le service « Audio Windows » est démarré et qu'un appareil est branché. |
 | « Impossible de lire le fichier de réglages … Les réglages par défaut seront utilisés. » | Fichier `config.toml` illisible. | Le fichier fautif est mis de côté ; recréez vos profils. |
+| « Impossible d'activer le lancement avec Windows : … » / « Impossible de désactiver le lancement avec Windows : … » | Le registre de l'utilisateur a refusé l'écriture. | Réessayez ; vérifiez les stratégies de sécurité si le problème persiste. |
+| « Impossible d'ouvrir le dossier de réglages : … » | L'Explorateur Windows n'a pas pu être lancé. | Ouvrez le dossier `%APPDATA%\AudioSplit` à la main. |
 | « Impossible d'enregistrer les profils dans … » | Droits insuffisants sur `%APPDATA%`. | Vérifiez les droits du dossier `%APPDATA%\AudioSplit`. |
 | « Donnez un nom au profil (par exemple « Jeu + navigateur »). » / « Le nom du profil est trop long (48 caractères maximum). » / « Un profil porte déjà le nom « … ». Choisissez un autre nom. » | Nom vide, trop long (48 caractères max) ou déjà utilisé. | Choisissez un autre nom. |
 | « Aucune application audio détectée. Lancez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil. » | Aucune session active au moment de l'enregistrement. | Lancez une lecture puis réessayez. |
@@ -577,7 +633,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.0.1-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.1.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -594,6 +650,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
     ├── config.rs              # configuration TOML, profils, raccourci, validation
     ├── hotkey.rs              # raccourci clavier global (crochet clavier de bas niveau)
     ├── icon.rs                # icône dessinée par code (aucune image requise)
+    ├── system.rs              # démarrage avec Windows (registre) et thème système
     ├── tray.rs                # icône et menu de la zone de notification
     ├── audio/
     │   ├── mod.rs             # types partagés (Flow, DeviceInfo, Snapshot, Command…)
@@ -603,9 +660,10 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
     └── ui/
         ├── mod.rs             # état de l'interface, barre latérale, barre du haut, toasts
         ├── panel.rs           # panneau rapide (bord droit de l'écran)
-        ├── theme.rs           # palette, styles, icônes vectorielles, listes déroulantes
+        ├── theme.rs           # palettes claire et sombre, styles, icônes vectorielles
         ├── dashboard.rs       # page Tableau de bord
         ├── profiles.rs        # page Profils
+        ├── settings.rs        # page Paramètres (thème, démarrage, fermeture…)
         └── help.rs            # page Aide
 ```
 
@@ -639,10 +697,16 @@ Séparation des rôles :
 - **Logique des profils** (`src/config.rs` + veilleur dans `engine.rs`) :
   lecture/écriture TOML sous `%APPDATA%\AudioSplit`, validation, nettoyage,
   sauvegarde du fichier invalide, application et suivi du profil actif.
-- **Interface** (`src/ui/`) : `eframe` / `egui`, thème clair, aucune ressource
-  externe. Les icônes d'applications sont extraites des exécutables (vrai
-  bitmap du `HICON`, redimensionné proprement) ; à défaut, un avatar coloré
-  avec les initiales est dessiné.
+- **Interface** (`src/ui/`) : `eframe` / `egui`, thèmes clair et sombre (ou
+  thème de Windows), aucune ressource externe. Les icônes d'applications sont
+  extraites des exécutables (vrai bitmap du `HICON`, redimensionné proprement) ;
+  à défaut, un avatar coloré avec les initiales est dessiné.
+- **Paramètres** (`src/config.rs`, `src/system.rs`, `src/ui/settings.rs`) : thème
+  enregistré dans `config.toml` (palettes de `theme.rs`), lancement à l'ouverture
+  de Windows par la clé `Run` de `HKCU` (`RegCreateKeyExW`, `RegSetValueExW`,
+  `RegDeleteValueW`), thème clair/sombre de Windows lu dans
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+  (`AppsUseLightTheme`), option de fermeture vers la zone de notification.
 - **Raccourci global et panneau rapide** (`src/hotkey.rs`, `src/ui/panel.rs`) :
   crochet `WH_KEYBOARD_LL` dans un fil dédié (« hotkey-hook ») avec sa boucle
   de messages ; il n'intercepte aucune touche. Un raccourci est un ensemble de
@@ -674,7 +738,13 @@ Tests unitaires inclus :
   choix des processus ciblés, mise en forme des noms, conversion du volume en
   pourcentage.
 - `config.rs` : le raccourci `panel_shortcut` est enregistré et un texte
-  invalide revient au raccourci par défaut.
+  invalide revient au raccourci par défaut ; le thème (`theme`) est lu, une
+  valeur inconnue revient au thème clair, et l'option `close_to_tray` est
+  enregistrée (vraie par défaut).
+- `system.rs` : ligne de commande du lancement avec Windows (chemin entre
+  guillemets) et textes d'erreur en français.
+- `ui::theme` : bascule clair/sombre de la palette et contraste des icônes
+  selon la couleur de fond.
 - `hotkey.rs` : validation, formatage, analyse et libellés des raccourcis ;
   déclenchement (une seule fois par appui), normalisation du pavé numérique
   (Verr. num. éteint), capture d'un raccourci, refus et annulation.
@@ -688,10 +758,12 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.0.1 — diagnostic
+AudioSplit 2.1.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8
+Thème : Clair
+Lancement avec Windows : désactivé
 Routage par application : disponible
 
 Sorties (3) :
