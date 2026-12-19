@@ -9,6 +9,7 @@ pub mod settings;
 pub mod theme;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -108,6 +109,8 @@ pub struct App {
     pub(crate) startup_matches_exe: bool,
     /// Dernière vérification du thème clair/sombre de Windows (mode Système).
     pub(crate) theme_poll: Instant,
+    /// Horloge d'activité : sert à libérer la mémoire résidente au repos.
+    pub(crate) idle: Arc<crate::system::IdleClock>,
     pub(crate) _tray: Option<Tray>,
 }
 
@@ -138,6 +141,8 @@ impl App {
         let startup_enabled = crate::system::startup_enabled();
         let startup_matches_exe =
             startup_enabled && crate::system::startup_points_to_current_exe();
+        let idle = Arc::new(crate::system::IdleClock::new());
+        crate::system::spawn_idle_trimmer(idle.clone());
         let mut app = Self {
             worker_tx: worker.tx,
             worker_rx: worker.rx,
@@ -158,6 +163,7 @@ impl App {
             startup_enabled,
             startup_matches_exe,
             theme_poll: Instant::now(),
+            idle,
             _tray: tray,
         };
 
@@ -245,7 +251,11 @@ impl App {
     }
 
     fn ensure_app_textures(&mut self, ctx: &egui::Context) {
-        for app in &self.snapshot.apps {
+        // Libère les icônes des applications qui ne sont plus listées.
+        let apps = &self.snapshot.apps;
+        self.textures
+            .retain(|key, _| apps.iter().any(|app| app.info.key == *key));
+        for app in apps {
             let key = &app.info.key;
             if self.textures.contains_key(key) {
                 continue;
@@ -477,6 +487,7 @@ impl App {
         // en cours dans une autre application continue normalement. Un clic
         // dans le panneau l'active.
         self.panel_visible = true;
+        self.idle.touch();
         // Si la fenêtre principale est masquée (zone de notification), une
         // image complète est nécessaire pour créer la fenêtre du panneau.
         ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
@@ -1158,12 +1169,25 @@ impl eframe::App for App {
 
         let now = Instant::now();
         self.toasts.retain(|toast| now.duration_since(toast.created) < toast.ttl());
-        if !self.toasts.is_empty() {
-            ctx.request_repaint_after(Duration::from_millis(250));
+        // Un seul réveil, à l'expiration du prochain message : pas de
+        // rafraîchissement inutile toutes les 250 ms pendant l'attente.
+        if let Some(remaining) = self
+            .toasts
+            .iter()
+            .map(|toast| toast.ttl().saturating_sub(now.duration_since(toast.created)))
+            .min()
+        {
+            ctx.request_repaint_after(remaining.max(Duration::from_millis(50)));
         }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        // Seule une action de l'utilisateur (souris, clavier, fenêtre)
+        // compte comme activité : une image redessinée parce que l'état audio
+        // a changé n'empêche pas la libération de la mémoire résidente.
+        if ui.input(|input| !input.events.is_empty()) {
+            self.idle.touch();
+        }
         let ctx = ui.ctx().clone();
 
         self.sidebar(ui);

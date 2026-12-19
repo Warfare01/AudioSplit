@@ -1,6 +1,6 @@
 [package]
 name = "audiosplit"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2024"
 description = "Route le son et le micro de chaque application Windows vers l'appareil audio de votre choix."
 license = "GPL-3.0-or-later"

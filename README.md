@@ -81,6 +81,7 @@ casque pour le jeu.
   l'application ; elle continue de router le son et d'appliquer le profil
   actif. Ce comportement se change dans l'onglet Paramètres.
 - **Sans droits administrateur**, sans compte, sans réseau. Un **installateur Windows** est fourni (choix du dossier d'installation) ; l'exécutable seul fonctionne aussi, sans installation.
+- **Mémoire maîtrisée** : l'interface n'est réveillée que lorsque l'état audio change réellement et les messages éphémères ne la réveillent qu'à leur expiration. Après 5 secondes sans interaction (ou fenêtre masquée dans la zone de notification), la mémoire résidente est libérée : le Gestionnaire des tâches affiche environ 1 à 2 Mo au repos, et jusqu'à environ 6 Mo avec le thème Système (seul mode qui vérifie Windows périodiquement), au lieu d'une trentaine de mégaoctets pour l'ancienne version endormie. Une nouvelle interaction recharge les pages libérées à la demande. La taille réservée (mémoire virtuelle validée) reste pour l'essentiel celle du pilote graphique OpenGL, comme pour toute application `egui`.
 
 ---
 
@@ -103,18 +104,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.1.0-setup.exe` se trouve :
+L'installateur `AudioSplit-2.1.1-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.1.0 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.1.1 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.1.0-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.1.1-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.1.0-setup.exe`.
+1. Lancez `AudioSplit-2.1.1-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -149,7 +150,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.1.0-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.1.1-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -199,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.1.0-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.1.1-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -576,6 +577,13 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   dans le registre de l'utilisateur courant ; Windows peut la désactiver dans
   le Gestionnaire des tâches. Les thèmes à couleurs libres ne sont pas
   proposés (seulement Clair, Sombre et Système).
+- **Mémoire** : la mémoire résidente est libérée après 5 secondes sans
+  interaction (environ 1 à 2 Mo affichés par le Gestionnaire des tâches, et
+  jusqu'à environ 6 Mo avec le thème Système, qui vérifie le thème de Windows
+  toutes les 1,5 seconde). La mémoire réservée (commit) reste d'environ
+  160 Mo, pour l'essentiel celle du pilote graphique OpenGL chargé par
+  `eframe`. La première interaction après une longue inactivité recharge les
+  pages libérées, sans perdre l'état ni les réglages.
 - **Non inclus** (hors périmètre) : mélangeur avancé (égaliseur, effets,
   mixage), streaming réseau, versions macOS ou Linux.
 - **Extension** : nécessite un navigateur Chromium 116 ou plus (Chrome, Edge,
@@ -633,7 +641,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.1.0-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.1.1-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -707,6 +715,21 @@ Séparation des rôles :
   `RegDeleteValueW`), thème clair/sombre de Windows lu dans
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
   (`AppsUseLightTheme`), option de fermeture vers la zone de notification.
+- **Mémoire résidente** (`src/system.rs`, `src/audio/engine.rs`, `src/ui/mod.rs`) :
+  le fil audio compare chaque photo à la précédente (`Snapshot` ignore
+  seulement l'horodatage) et n'envoie un message que si un appareil, une
+  application, un volume ou un routage a changé ; au repos, la boucle
+  d'interface dort. Une actualisation demandée ou un réglage refusé envoie
+  quand même une photo horodatée, pour que l'interface lève ses valeurs en
+  attente. Une horloge d'activité (`IdleClock`) est mise à jour à chaque
+  interaction de l'utilisateur (souris, clavier, fenêtre), pas lors d'un
+  simple redessin dû à l'état audio ; le fil « memory-trim » appelle
+  `SetProcessWorkingSetSize(-1, -1)` après 5 secondes sans interaction (fenêtre
+  masquée ou immobile), puis toutes les 5 secondes tant que l'utilisateur ne
+  touche à rien. Les pages libérées restent dans la mémoire virtuelle et
+  reviennent à la demande. Les icônes des applications fermées sont retirées
+  du cache de textures et les messages éphémères ne réveillent l'interface
+  qu'à leur expiration.
 - **Raccourci global et panneau rapide** (`src/hotkey.rs`, `src/ui/panel.rs`) :
   crochet `WH_KEYBOARD_LL` dans un fil dédié (« hotkey-hook ») avec sa boucle
   de messages ; il n'intercepte aucune touche. Un raccourci est un ensemble de
@@ -742,7 +765,9 @@ Tests unitaires inclus :
   valeur inconnue revient au thème clair, et l'option `close_to_tray` est
   enregistrée (vraie par défaut).
 - `system.rs` : ligne de commande du lancement avec Windows (chemin entre
-  guillemets) et textes d'erreur en français.
+  guillemets), textes d'erreur en français et horloge d'inactivité.
+- `audio` (`mod.rs`) : égalité de deux photos audio (l'horodatage est ignoré,
+  un changement de volume ou de routage est détecté).
 - `ui::theme` : bascule clair/sombre de la palette et contraste des icônes
   selon la couleur de fond.
 - `hotkey.rs` : validation, formatage, analyse et libellés des raccourcis ;
@@ -758,7 +783,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.1.0 — diagnostic
+AudioSplit 2.1.1 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8

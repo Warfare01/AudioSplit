@@ -518,7 +518,9 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
         }
     };
     engine.refresh_state();
-    emit(WorkerMessage::Snapshot(engine.state.clone()));
+    let initial = engine.state.clone();
+    emit(WorkerMessage::Snapshot(initial.clone()));
+    let mut last_emitted = Some(initial);
 
     let mut wants: Option<Vec<RouteWant>> = None;
     let mut profile_name: Option<String> = None;
@@ -747,7 +749,9 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                 // Photo immédiate après un réglage de volume : l'horodatage
                 // permet à l'interface de lever sa valeur en attente.
                 engine.state.updated_at = Some(Instant::now());
-                emit(WorkerMessage::Snapshot(engine.state.clone()));
+                let snapshot = engine.state.clone();
+                emit(WorkerMessage::Snapshot(snapshot.clone()));
+                last_emitted = Some(snapshot);
             }
             continue;
         }
@@ -809,7 +813,17 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
             }
         }
 
-        emit(WorkerMessage::Snapshot(engine.state.clone()));
+        // N'envoyer une photo (et ne réveiller l'interface) que si l'état a
+        // réellement changé : au repos, l'application reste silencieuse. Une
+        // actualisation demandée ou un réglage refusé (`dirty`) envoie quand
+        // même une photo horodatée, pour que l'interface lève ses valeurs en
+        // attente même si le contenu n'a pas bougé.
+        if dirty || last_emitted.as_ref() != Some(&engine.state) {
+            engine.state.updated_at = Some(Instant::now());
+            let snapshot = engine.state.clone();
+            emit(WorkerMessage::Snapshot(snapshot.clone()));
+            last_emitted = Some(snapshot);
+        }
         next_poll = Instant::now() + POLL_INTERVAL;
     }
 }

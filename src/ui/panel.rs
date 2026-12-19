@@ -111,6 +111,9 @@ impl App {
 
     fn quick_panel_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if ui.input(|input| !input.events.is_empty()) {
+            self.idle.touch();
+        }
         if ctx.input(|input| input.viewport().close_requested()) {
             // Fermeture demandée par Windows (Alt+F4) : on retire le panneau
             // et on annule la requête pour que la passe se termine proprement.

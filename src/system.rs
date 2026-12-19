@@ -1,12 +1,16 @@
 //! Réglages propres à Windows : lancement d'AudioSplit à l'ouverture de la
-//! session (clé `Run` du registre de l'utilisateur courant) et thème
-//! clair/sombre choisi dans Windows.
+//! session (clé `Run` du registre de l'utilisateur courant), thème clair/sombre
+//! choisi dans Windows et libération de la mémoire résidente quand
+//! l'application est inactive.
 //!
 //! Tout passe par `HKEY_CURRENT_USER` : aucun droit administrateur n'est
 //! demandé et rien n'est modifié hors des réglages de l'utilisateur courant.
 
 use core::ffi::c_void;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
@@ -166,6 +170,84 @@ fn delete_run_value() -> Result<(), String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Mémoire résidente
+// ---------------------------------------------------------------------------
+
+/// Délai sans activité avant de libérer la mémoire résidente du processus.
+const TRIM_IDLE: Duration = Duration::from_secs(5);
+/// Délai entre deux libérations quand l'application reste inactive.
+const TRIM_EVERY: Duration = Duration::from_secs(5);
+
+/// Horloge d'activité de l'interface, partagée entre l'application et le fil
+/// qui libère la mémoire résidente quand plus rien ne bouge.
+pub struct IdleClock {
+    origin: Instant,
+    last_ms: AtomicU64,
+}
+
+impl IdleClock {
+    pub fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            last_ms: AtomicU64::new(0),
+        }
+    }
+
+    /// Note une interaction de l'utilisateur (souris, clavier, fenêtre).
+    pub fn touch(&self) {
+        self.touch_at(self.origin.elapsed().as_millis() as u64);
+    }
+
+    /// Temps écoulé depuis la dernière interaction.
+    pub fn idle_for(&self) -> Duration {
+        self.idle_at(self.origin.elapsed().as_millis() as u64)
+    }
+
+    fn touch_at(&self, now_ms: u64) {
+        self.last_ms.store(now_ms, Ordering::Relaxed);
+    }
+
+    fn idle_at(&self, now_ms: u64) -> Duration {
+        let last = self.last_ms.load(Ordering::Relaxed);
+        Duration::from_millis(now_ms.saturating_sub(last))
+    }
+}
+
+/// Demande à Windows de vider la mémoire résidente du processus. Les pages
+/// restent dans la mémoire virtuelle et sont rechargées à la demande.
+pub fn trim_working_set() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    // SAFETY : appel Win32 sans paramètre invalide ; `usize::MAX` (-1) demande
+    // au système de réduire l'ensemble de travail au minimum.
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+/// Démarre un fil discret qui libère la mémoire résidente après `TRIM_IDLE`
+/// sans interaction, puis toutes les `TRIM_EVERY` tant que l'utilisateur ne
+/// touche à rien. Il dort presque tout le temps ; un simple redessin (état
+/// audio, thème Système, expiration d'un message) ne l'empêche pas d'agir.
+pub fn spawn_idle_trimmer(clock: Arc<IdleClock>) {
+    let _ = std::thread::Builder::new()
+        .name("memory-trim".to_string())
+        .spawn(move || {
+            loop {
+                let idle = clock.idle_for();
+                let wait = if idle >= TRIM_IDLE {
+                    TRIM_EVERY
+                } else {
+                    TRIM_IDLE - idle
+                };
+                std::thread::sleep(wait);
+                if clock.idle_for() >= TRIM_IDLE {
+                    trim_working_set();
+                }
+            }
+        });
+}
+
 /// Vrai si Windows est réglé sur le mode sombre pour les applications.
 /// Renvoie faux si la valeur est absente ou illisible (mode clair par défaut).
 pub fn system_prefers_dark() -> bool {
@@ -201,6 +283,19 @@ mod tests {
             startup_command(Path::new(r"C:\Program Files\AudioSplit\audiosplit.exe")),
             "\"C:\\Program Files\\AudioSplit\\audiosplit.exe\""
         );
+    }
+
+    #[test]
+    fn idle_clock_reports_time_since_last_touch() {
+        let clock = IdleClock::new();
+        assert_eq!(clock.idle_at(5_000), Duration::from_millis(5_000));
+        clock.touch_at(1_250);
+        assert_eq!(clock.idle_at(5_000), Duration::from_millis(3_750));
+        clock.touch_at(4_900);
+        assert_eq!(clock.idle_at(5_000), Duration::from_millis(100));
+        // Une valeur d'horloge antérieure ne produit jamais de durée négative.
+        clock.touch_at(6_000);
+        assert_eq!(clock.idle_at(5_000), Duration::ZERO);
     }
 
     #[test]

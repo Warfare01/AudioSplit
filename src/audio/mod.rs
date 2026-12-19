@@ -54,7 +54,7 @@ pub struct DeviceInfo {
 }
 
 /// Sorties et entrées disponibles, avec les choix par défaut de Windows.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Devices {
     pub outputs: Vec<DeviceInfo>,
     pub inputs: Vec<DeviceInfo>,
@@ -83,7 +83,7 @@ impl Devices {
 }
 
 /// Identité stable d'une application, mémorisée entre deux rafraîchissements.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AppInfo {
     /// Clé de regroupement : nom de l'exécutable en minuscules (« chrome.exe »).
     pub key: String,
@@ -96,7 +96,7 @@ pub struct AppInfo {
 }
 
 /// Une application qui joue ou enregistre du son en ce moment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AppAudio {
     pub info: Arc<AppInfo>,
     /// Processus ayant une session de lecture active.
@@ -161,6 +161,18 @@ pub struct Snapshot {
     pub routing_error: Option<String>,
     /// Heure de la dernière actualisation.
     pub updated_at: Option<Instant>,
+}
+
+/// Deux photos sont égales quand leur contenu l'est, même si l'heure de
+/// relevé diffère : le fil audio n'envoie et ne réveille l'interface que
+/// lorsque quelque chose a réellement changé.
+impl PartialEq for Snapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.devices == other.devices
+            && self.apps == other.apps
+            && self.routing_supported == other.routing_supported
+            && self.routing_error == other.routing_error
+    }
 }
 
 /// Gravité d'un message envoyé par le fil audio à l'interface.
@@ -269,5 +281,49 @@ pub fn spawn_worker(ctx: egui::Context) -> Worker {
     Worker {
         tx: cmd_tx,
         rx: msg_rx,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(volume: Option<u8>) -> DeviceInfo {
+        DeviceInfo {
+            id: "{0.0.0.00000000}.{id}".to_string(),
+            name: "Casque".to_string(),
+            volume,
+            muted: false,
+        }
+    }
+
+    #[test]
+    fn snapshot_equality_ignores_timestamp_and_detects_changes() {
+        let mut first = Snapshot {
+            devices: Devices {
+                outputs: vec![output(Some(50))],
+                inputs: Vec::new(),
+                default_output: Some(output(Some(50)).id),
+                default_input: None,
+            },
+            apps: Vec::new(),
+            routing_supported: true,
+            routing_error: None,
+            updated_at: Some(Instant::now()),
+        };
+        let mut second = first.clone();
+        second.updated_at = Some(Instant::now());
+        assert_eq!(first, second);
+
+        second.devices.outputs[0].volume = Some(60);
+        assert_ne!(first, second);
+
+        second.devices.outputs[0].volume = Some(50);
+        second.routing_supported = false;
+        assert_ne!(first, second);
+        first.routing_error = Some("erreur".to_string());
+        second.routing_supported = true;
+        second.routing_error = first.routing_error.clone();
+        assert_eq!(first, second);
     }
 }
