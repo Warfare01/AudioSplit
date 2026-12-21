@@ -362,14 +362,14 @@ impl App {
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Aucune application audio détectée")
+                    RichText::new("Aucune application détectée")
                         .size(13.5)
                         .strong()
                         .color(theme::text()),
                 );
                 theme::muted(
                     ui,
-                    "Lancez une lecture ou un appel : l'application apparaîtra ici en quelques secondes.",
+                    "Ouvrez une application ou lancez une lecture : elle apparaîtra ici en quelques secondes.",
                 );
             });
             return;
@@ -441,7 +441,7 @@ impl App {
                         width,
                         &devices,
                         Flow::Output,
-                        app.output_route.as_deref(),
+                        app.shown_route(Flow::Output),
                     ) {
                         change = Some((app.info.key.clone(), Flow::Output, choice));
                     }
@@ -457,9 +457,20 @@ impl App {
                         width,
                         &devices,
                         Flow::Input,
-                        app.input_route.as_deref(),
+                        app.shown_route(Flow::Input),
                     ) {
                         change = Some((app.info.key.clone(), Flow::Input, choice));
+                    }
+
+                    if !app.pending.is_empty() {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(
+                                "Routage en attente : appliqué dès que l'application joue du son ou utilise le micro.",
+                            )
+                            .size(11.0)
+                            .color(theme::text_faint()),
+                        );
                     }
 
                     // Volume de l'application (curseur 0 à 100 % et muet).

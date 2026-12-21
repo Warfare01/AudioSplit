@@ -49,8 +49,13 @@ casque pour le jeu.
   curseur de volume (0 à 100 %) et un bouton muet, dans le tableau de bord et
   dans le panneau rapide. C'est le même réglage que le volume par application
   du mélangeur de volume de Windows 11.
-- **Applications** : liste des applications qui jouent ou enregistrent du son
-  en ce moment, avec leur **icône** et leur **nom** (extraits de l'exécutable).
+- **Applications** : liste toutes les applications ouvertes (fenêtre visible),
+  même sans son en cours, ainsi que celles qui jouent ou enregistrent du son
+  en arrière-plan, avec leur **icône** et leur **nom** (extraits de
+  l'exécutable). Le focus n'a pas d'importance : toutes les applications
+  ouvertes sont listées, pas seulement celle au premier plan. Un choix de
+  sortie ou de micro sur une application silencieuse est retenu et appliqué
+  dès qu'elle joue du son ou utilise le micro.
 - **Routage de sortie** : pour chaque application, choisir la sortie audio. Le
   réglage s'applique immédiatement. À la fermeture complète d'AudioSplit (menu
   « Quitter AudioSplit » ou fermeture sans zone de notification), les
@@ -113,18 +118,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.3.0-setup.exe` se trouve :
+L'installateur `AudioSplit-2.4.0-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.3.0 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.4.0 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.3.0-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.4.0-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.3.0-setup.exe`.
+1. Lancez `AudioSplit-2.4.0-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -159,7 +164,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.3.0-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.4.0-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -208,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.3.0-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.4.0-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -235,7 +240,7 @@ Options en ligne de commande :
 | Option | Effet |
 | --- | --- |
 | *(aucune)* | Ouvre l'interface graphique. |
-| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, thème, lancement avec Windows, appareils (avec leur volume pour les sorties), applications actives, leurs routages et leur volume. Ne modifie rien. |
+| `--diagnostic` (ou `--diag`) | Affiche dans la console l'état audio : build Windows, disponibilité du routage, raccourci du panneau rapide, thème, lancement avec Windows, appareils (avec leur volume pour les sorties), applications ouvertes ou actives, leurs routages et leur volume. Ne modifie rien. |
 | `--version` (ou `-V`) | Affiche le numéro de version. |
 
 Pour lancer AudioSplit à l'ouverture de Windows, activez l'option dans
@@ -256,15 +261,18 @@ l'onglet **Paramètres** (aucun raccourci à créer à la main).
    de l'appareil dans Windows ; Windows le garde même quand AudioSplit est
    fermé. Un appareil sans réglage de volume affiche « Volume non réglable sur
    cet appareil ».
-3. **Applications** : chaque application qui joue ou enregistre du son
-   apparaît avec son icône, son nom, deux menus et son volume :
+3. **Applications** : chaque application ouverte (fenêtre visible) apparaît
+   avec son icône, son nom, deux menus et son volume ; une application audio
+   sans fenêtre (icône dans la zone de notification) apparaît quand elle joue
+   ou enregistre du son :
    - **Sortie (son)** : « Par défaut (sortie Windows) » ou une sortie précise.
    - **Entrée (micro)** : « Par défaut (micro Windows) » ou un micro précis.
    - **Volume de l'application** : curseur 0 à 100 % et bouton muet, sous le
      nom de l'application (pour celles qui jouent du son). C'est le volume de
      cette application dans Windows : les autres applications ne changent pas.
-     Une application qui ne fait qu'enregistrer affiche « Volume réglable
-     quand l'application joue du son ».
+     Une application ouverte qui ne joue pas de son (ou qui ne fait
+     qu'enregistrer) affiche « Volume réglable quand l'application joue du
+     son ».
    - Le point bleu signale « Son en cours », le point turquoise « Micro actif ».
    - **« Actualiser »** (ou Ctrl+R) relit immédiatement la liste ; elle se met
      aussi à jour toute seule environ toutes les secondes.
@@ -283,9 +291,14 @@ qu'AudioSplit avait changés sont rétablis. Les volumes restent ceux de Windows
 Les profils enregistrés restent dans `config.toml` ; un profil actif est
 réappliqué au lancement suivant (ses appareils par défaut et ses applications).
 
-Une application n'apparaît dans la liste que lorsqu'elle a une session audio
-**active** (elle joue ou enregistre du son). Lancez une lecture pour la faire
-apparaître.
+Toutes les applications ouvertes sont listées, pas seulement celle qui a le
+focus. Une application sans fenêtre visible (icône dans la zone de
+notification, service en arrière-plan) ou une application du Store hébergée
+par « Cadre d'application Windows » (Calculatrice, Photos…) apparaît dès
+qu'elle joue ou enregistre du son. Une application ouverte mais silencieuse
+peut recevoir sa sortie et son micro : le choix est retenu (mention « Routage
+en attente »), les menus affichent le choix et Windows l'applique dès qu'elle
+joue du son (ou utilise le micro pour l'entrée).
 
 ### Panneau rapide et raccourci clavier
 
@@ -330,11 +343,14 @@ Page **Profils** (ou carte **Profils** du panneau rapide) :
   chaque application gardent leur volume Windows.
 - **Appliquer** : un clic applique le profil. Il devient **actif** (bordure
   violette, pastille « Actif », rappel dans la barre latérale et en haut).
-  - Les applications du profil déjà ouvertes sont réglées immédiatement.
+  - Les applications du profil déjà ouvertes sont réglées immédiatement ; si
+    l'une est ouverte sans son, son réglage est mis en attente et s'applique
+    dès qu'elle joue du son (ou utilise le micro).
   - Les applications du profil qui démarrent plus tard sont réglées dès leur
     première session audio.
   - Un message indique le nombre d'applications configurées et, le cas
-    échéant, celles « en attente de démarrage ».
+    échéant, celles « en attente de démarrage » ou les réglages « en attente
+    de lecture ».
 - **Réappliquer** : relance l'application du profil (utile après un
   débranchement).
 - **Désactiver** (en haut ou via « Désactiver » dans la barre supérieure) : le
@@ -560,8 +576,19 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 
 - **Onglets** : Windows ne sépare pas les onglets d'un même navigateur (voir
   l'astuce des deux navigateurs et l'extension Chromium).
-- **Applications visibles** : une application n'apparaît que lorsqu'elle a une
-  session audio active (elle joue ou enregistre du son).
+- **Applications visibles** : la liste montre les applications qui ont une
+  fenêtre principale visible (même sans son en cours) et celles qui ont une
+  session audio active. Une application sans fenêtre visible et sans son en
+  cours (icône de la zone de notification, service en arrière-plan) n'apparaît
+  pas. Les applications du Store hébergées par « Cadre d'application Windows »
+  (Calculatrice, Photos…) n'apparaissent que lorsqu'elles jouent ou
+  enregistrent du son. Les fenêtres d'outils et les éléments système (bureau,
+  barre des tâches, menu Démarrer) ne sont pas listés.
+- **Routage d'une application silencieuse** : Windows n'accepte un routage
+  par application que lorsque l'application a une session audio. Pour une
+  application ouverte mais sans son, AudioSplit retient le choix et l'applique
+  dès que le son ou le micro démarre ; ce choix en attente n'est pas conservé
+  après la fermeture d'AudioSplit.
 - **Basculement immédiat** : la plupart des applications changent de sortie
   tout de suite ; quelques-unes doivent mettre la lecture en pause puis la
   relancer pour recréer leur flux. Un redémarrage complet n'est jamais
@@ -639,7 +666,8 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
 | « Impossible d'ouvrir le dossier de réglages : … » | L'Explorateur Windows n'a pas pu être lancé. | Ouvrez le dossier `%APPDATA%\AudioSplit` à la main. |
 | « Impossible d'enregistrer les profils dans … » | Droits insuffisants sur `%APPDATA%`. | Vérifiez les droits du dossier `%APPDATA%\AudioSplit`. |
 | « Donnez un nom au profil (par exemple « Jeu + navigateur »). » / « Le nom du profil est trop long (48 caractères maximum). » / « Un profil porte déjà le nom « … ». Choisissez un autre nom. » | Nom vide, trop long (48 caractères max) ou déjà utilisé. | Choisissez un autre nom. |
-| « Aucune application audio détectée. Lancez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil. » | Aucune session active au moment de l'enregistrement. | Lancez une lecture puis réessayez. |
+| « Aucune application détectée. Ouvrez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil. » | Aucune application ouverte ou active au moment de l'enregistrement. | Ouvrez une application puis réessayez. |
+| « Windows ne peut pas router cette application tant qu'elle ne joue pas de son. Lancez une lecture, puis réessayez. » (ou « … n'utilise pas le micro. Lancez une capture… ») | L'application n'avait plus de session audio au moment du réglage. | Relancez une lecture (ou la capture du micro), puis réessayez. |
 | « Profil « … » appliqué : … » / « Profil « … » — [Application] : … » | Erreur pendant l'application d'un profil (appareil débranché…). | Corrigez l'appareil ; le profil réessaie toutes les 6 secondes. |
 | « Windows n'a pas pu changer l'appareil par défaut (code 0x…). » | Refus de Windows. | Vérifiez l'appareil choisi, réessayez. |
 | « Impossible de préparer l'icône de la zone de notification : … » / « Impossible d'afficher l'icône dans la zone de notification : … » (suivi de « La fenêtre fonctionne quand même… ») | Icône de notification indisponible. | La fenêtre reste utilisable ; pour tout arrêter, fermez le processus `audiosplit.exe` (gestionnaire de tâches). |
@@ -664,7 +692,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.3.0-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.4.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -731,6 +759,16 @@ Séparation des rôles :
   - Le veilleur de profil actif réessaie toutes les 6 secondes les
     applications qui ont échoué (appareil débranché) et ne répète pas les
     messages d'erreur identiques.
+- **Applications ouvertes** (`src/audio/win.rs` + `src/audio/engine.rs`) :
+  `EnumWindows` liste les fenêtres principales visibles et titrées, hors
+  fenêtres d'outils, fenêtres « cloaked » (applications du Store en veille,
+  autres bureaux virtuels) et classes système (bureau, barre des tâches, menus
+  de Windows, cadres des applications du Store) ; le focus n'est pas utilisé.
+  Chaque application ouverte est fusionnée avec ses sessions audio actives.
+  Windows refusant un routage sans session audio (`E_INVALIDARG`), un choix
+  fait sur une application silencieuse est gardé en mémoire (`pending`) et
+  appliqué par le fil audio dès qu'une session de lecture ou de micro
+  apparaît ; le veilleur de profil fait de même pour un profil actif.
 - **Remise à l'état d'origine à la fermeture** (`src/audio/restore.rs`) : le
   fil audio tient un journal des changements de la session (applications
   actuellement routées d'après la dernière photo, appareils par défaut
@@ -818,9 +856,15 @@ Tests unitaires inclus :
   défaut d'origine mémorisés une fois, plan extrait une seule fois) et choix
   des appareils par défaut à rétablir (seulement si AudioSplit les a changés et
   que Windows utilise toujours son choix).
-- `audio::engine` : textes d'erreur en français (routage et volumes),
-  choix des processus ciblés, mise en forme des noms, conversion du volume en
-  pourcentage.
+- `audio::engine` : textes d'erreur et de confirmation en français (routage
+  et volumes, sortie et micro), choix des processus ciblés (sessions audio,
+  autre flux, processus de fenêtre d'une application silencieuse), priorité du
+  choix en attente dans les menus, réglages en attente (choix manuel conservé,
+  attentes de profil effacées au changement de profil), mise en forme des noms,
+  conversion du volume en pourcentage.
+- `audio::win` : les classes de fenêtres système (bureau, barre des tâches,
+  menus de Windows, cadres des applications du Store) sont ignorées par la
+  détection des applications ouvertes.
 - `config.rs` : le raccourci `panel_shortcut` est enregistré et un texte
   invalide revient au raccourci par défaut ; le thème (`theme`) est lu, une
   valeur inconnue revient au thème clair, et l'option `close_to_tray` est
@@ -849,7 +893,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.3.0 — diagnostic
+AudioSplit 2.4.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8
@@ -862,9 +906,9 @@ Sorties (3) :
   - casque Realtek HD Audio 2nd output (Realtek(R) Audio) [par défaut] · volume 60 %  {0.0.0.00000000}.{…}
   …
 
-Applications actives (2) :
-  - Brave Browser (brave.exe) [son] — sortie : par défaut · micro : par défaut · volume 100 % · pids sortie [14456] / entrée []
-  - Windows PowerShell (powershell.exe) [son] — sortie : Haut-parleurs (Realtek(R) Audio) · micro : par défaut · volume 80 % · pids sortie [17112] / entrée []
+Applications détectées (2) :
+  - Brave Browser (brave.exe) [son] — sortie : par défaut · micro : par défaut · volume 100 % · pids sortie [14456] / entrée [] / processus [14456]
+  - Bloc-notes (notepad.exe) [] — sortie : par défaut · micro : par défaut · volume non réglable · pids sortie [] / entrée [] / processus [17112]
 ```
 
 ---

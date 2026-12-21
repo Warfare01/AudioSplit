@@ -385,7 +385,7 @@ impl App {
                         );
 
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let current_in = app.input_route.as_deref();
+                            let current_in = app.shown_route(Flow::Input);
                             if let Some(choice) = app_route_combo(
                                 ui,
                                 &format!("route-in-{}", app.info.key),
@@ -396,7 +396,7 @@ impl App {
                             ) {
                                 change = Some((app.info.key.clone(), Flow::Input, choice));
                             }
-                            let current_out = app.output_route.as_deref();
+                            let current_out = app.shown_route(Flow::Output);
                             if let Some(choice) = app_route_combo(
                                 ui,
                                 &format!("route-out-{}", app.info.key),
@@ -409,6 +409,17 @@ impl App {
                             }
                         });
                     });
+
+                    if !app.pending.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(
+                                "Routage en attente : il s'applique dès que l'application joue du son ou utilise le micro.",
+                            )
+                            .size(11.5)
+                            .color(theme::text_faint()),
+                        );
+                    }
 
                     // Volume de l'application (curseur 0 à 100 % et muet).
                     let (volume, muted) = self.app_volume_state(app);
@@ -486,14 +497,14 @@ impl App {
                 );
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("Aucune application audio détectée")
+                    RichText::new("Aucune application détectée")
                         .size(16.0)
                         .strong()
                         .color(theme::text()),
                 );
                 ui.label(
                     RichText::new(
-                        "Lancez une vidéo, un jeu ou un appel : l'application apparaîtra ici en quelques secondes.",
+                        "Ouvrez une application ou lancez une lecture : elle apparaîtra ici en quelques secondes.",
                     )
                     .size(13.0)
                     .color(theme::text_muted()),

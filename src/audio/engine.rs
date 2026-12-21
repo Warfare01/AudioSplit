@@ -50,8 +50,93 @@ struct AppAccum {
     info: Arc<AppInfo>,
     output_pids: BTreeSet<u32>,
     input_pids: BTreeSet<u32>,
+    /// Processus ayant une fenêtre ouverte, même sans session audio.
+    window_pids: BTreeSet<u32>,
     volume: Option<u8>,
     muted: bool,
+}
+
+/// Réglage retenu pour une application sans session audio dans un flux.
+#[derive(Clone, Debug, PartialEq)]
+struct PendingRoute {
+    device: Option<String>,
+    /// Vrai si le réglage vient du profil actif (annulé quand il change).
+    from_profile: bool,
+}
+
+/// Réglages en attente par flux. Windows refuse un routage par application
+/// sans session audio (`E_INVALIDARG`) : le choix est retenu ici puis appliqué
+/// dès qu'une session de lecture ou de micro apparaît.
+#[derive(Debug, Default)]
+struct PendingRoutes {
+    output: BTreeMap<String, PendingRoute>,
+    input: BTreeMap<String, PendingRoute>,
+}
+
+impl PendingRoutes {
+    fn map(&self, flow: Flow) -> &BTreeMap<String, PendingRoute> {
+        match flow {
+            Flow::Output => &self.output,
+            Flow::Input => &self.input,
+        }
+    }
+
+    fn map_mut(&mut self, flow: Flow) -> &mut BTreeMap<String, PendingRoute> {
+        match flow {
+            Flow::Output => &mut self.output,
+            Flow::Input => &mut self.input,
+        }
+    }
+
+    fn set(&mut self, key: &str, flow: Flow, device: Option<String>, from_profile: bool) {
+        self.map_mut(flow).insert(
+            key.to_lowercase(),
+            PendingRoute {
+                device,
+                from_profile,
+            },
+        );
+    }
+
+    fn clear(&mut self, key: &str, flow: Flow) {
+        self.map_mut(flow).remove(&key.to_lowercase());
+    }
+
+    /// Annule les réglages posés par un profil, garde les choix manuels.
+    fn clear_profile(&mut self) {
+        self.output.retain(|_, pending| !pending.from_profile);
+        self.input.retain(|_, pending| !pending.from_profile);
+    }
+
+    /// Réglage en attente pour ce flux (`Some(None)` = retour au défaut).
+    fn route(&self, key: &str, flow: Flow) -> Option<Option<String>> {
+        self.map(flow)
+            .get(&key.to_lowercase())
+            .map(|pending| pending.device.clone())
+    }
+
+    fn from_profile(&self, key: &str, flow: Flow) -> bool {
+        self.map(flow)
+            .get(&key.to_lowercase())
+            .map(|pending| pending.from_profile)
+            .unwrap_or(false)
+    }
+
+    fn list(&self, key: &str) -> Vec<(Flow, Option<String>)> {
+        let mut pending = Vec::new();
+        if let Some(device) = self.route(key, Flow::Output) {
+            pending.push((Flow::Output, device));
+        }
+        if let Some(device) = self.route(key, Flow::Input) {
+            pending.push((Flow::Input, device));
+        }
+        pending
+    }
+
+    fn keys(&self) -> Vec<String> {
+        let keys: BTreeSet<&String> = self.output.keys().chain(self.input.keys()).collect();
+        keys.into_iter().cloned().collect()
+    }
 }
 
 struct FailureState {
@@ -73,6 +158,10 @@ struct Engine {
     /// Contrôles de volume des sessions de lecture actives, par application
     /// (clé en minuscules), pour régler le volume d'une application.
     app_sessions: HashMap<String, Vec<ISimpleAudioVolume>>,
+    /// Réglages choisis pour des applications ouvertes sans son dans le flux
+    /// concerné. Windows refuse le routage sans session audio : appliqués dès
+    /// la lecture.
+    pending: PendingRoutes,
     state: Snapshot,
 }
 
@@ -121,6 +210,7 @@ impl Engine {
             app_cache: HashMap::new(),
             output_devices: HashMap::new(),
             app_sessions: HashMap::new(),
+            pending: PendingRoutes::default(),
             state: Snapshot::default(),
         })
     }
@@ -239,6 +329,7 @@ impl Engine {
                         info,
                         output_pids: BTreeSet::new(),
                         input_pids: BTreeSet::new(),
+                        window_pids: BTreeSet::new(),
                         volume: None,
                         muted: false,
                     });
@@ -269,26 +360,57 @@ impl Engine {
             }
         }
 
+        // Toutes les applications ouvertes, même sans son en cours : une
+        // fenêtre principale visible suffit. Le focus n'a aucune importance.
+        for pid in win::open_app_process_ids() {
+            if pid == 0 || pid == 4 || pid == own_pid {
+                continue;
+            }
+            let Some(info) = self.info_for_pid(pid) else {
+                continue;
+            };
+            let app_key = info.key.clone();
+            let entry = acc.entry(app_key).or_insert_with(|| AppAccum {
+                info,
+                output_pids: BTreeSet::new(),
+                input_pids: BTreeSet::new(),
+                window_pids: BTreeSet::new(),
+                volume: None,
+                muted: false,
+            });
+            entry.window_pids.insert(pid);
+        }
+
         let mut apps: Vec<AppAudio> = acc
             .into_values()
             .map(|a| {
                 let output_pids: Vec<u32> = a.output_pids.into_iter().collect();
                 let input_pids: Vec<u32> = a.input_pids.into_iter().collect();
+                let window_pids: Vec<u32> = a.window_pids.into_iter().collect();
+                let mut all_pids = BTreeSet::new();
+                all_pids.extend(output_pids.iter().copied());
+                all_pids.extend(input_pids.iter().copied());
+                all_pids.extend(window_pids.iter().copied());
+                let pids: Vec<u32> = all_pids.into_iter().collect();
                 let sample_pid = output_pids
                     .first()
                     .or_else(|| input_pids.first())
+                    .or_else(|| window_pids.first())
                     .copied();
                 let policy = self.policy.as_ref();
                 let output_route = sample_pid
                     .and_then(|pid| policy.and_then(|p| p.get_endpoint(pid, Flow::Output)));
                 let input_route = sample_pid
                     .and_then(|pid| policy.and_then(|p| p.get_endpoint(pid, Flow::Input)));
+                let pending = self.pending.list(&a.info.key);
                 AppAudio {
                     info: a.info,
                     output_pids,
                     input_pids,
+                    pids,
                     output_route,
                     input_route,
+                    pending,
                     volume: a.volume,
                     muted: a.muted,
                 }
@@ -495,37 +617,100 @@ fn live_routes(apps: &[AppAudio]) -> Vec<(Flow, Vec<u32>)> {
     routes
 }
 
-/// Applique un routage de profil à une application. Renvoie la description des
-/// changements effectués (`None` si l'application était déjà bien réglée).
-fn apply_want(engine: &Engine, app: &AppAudio, want: &RouteWant) -> Result<Option<String>, String> {
+/// Texte de confirmation quand un réglage de routage vient d'être appliqué.
+fn route_success_text(name: &str, flow: Flow, device: Option<&str>, target: &str) -> String {
+    match (flow, device) {
+        (Flow::Output, Some(_)) => format!(
+            "{name} : sortie réglée sur « {target} ». Si le son ne bascule pas tout de suite, mettez la lecture en pause puis relancez-la."
+        ),
+        (Flow::Output, None) => {
+            format!("{name} suit de nouveau la sortie par défaut de Windows.")
+        }
+        (Flow::Input, Some(_)) => format!("{name} : micro réglé sur « {target} »."),
+        (Flow::Input, None) => {
+            format!("{name} suit de nouveau le micro par défaut de Windows.")
+        }
+    }
+}
+
+/// Texte quand le choix est retenu pour une application sans son dans ce flux.
+fn pending_route_text(name: &str, flow: Flow, device: Option<&str>, target: &str) -> String {
+    match (flow, device) {
+        (Flow::Output, Some(_)) => format!(
+            "{name} : sortie réglée sur « {target} », appliquée dès que l'application joue du son."
+        ),
+        (Flow::Output, None) => format!(
+            "{name} suivra de nouveau la sortie par défaut de Windows dès qu'elle jouera du son."
+        ),
+        (Flow::Input, Some(_)) => format!(
+            "{name} : micro réglé sur « {target} », appliqué dès que l'application utilise le micro."
+        ),
+        (Flow::Input, None) => format!(
+            "{name} suivra de nouveau le micro par défaut de Windows dès qu'elle utilisera le micro."
+        ),
+    }
+}
+
+/// Résultat de l'application d'un profil à une application.
+struct WantApplied {
+    /// Description des changements (`None` si l'application était déjà réglée).
+    change: Option<String>,
+    /// Nombre de flux retenus en attente d'une session audio.
+    pending: usize,
+}
+
+/// Applique un routage de profil à une application. Un flux sans session audio
+/// active (application ouverte mais silencieuse) est retenu en attente : il
+/// sera appliqué dès que l'application jouera du son ou utilisera le micro.
+fn apply_want(
+    engine: &mut Engine,
+    app: &AppAudio,
+    want: &RouteWant,
+) -> Result<WantApplied, String> {
     let mut changed: Vec<String> = Vec::new();
-    if app.route(Flow::Output) != want.output.as_deref() {
-        engine.apply_route(
-            &app.pids_for(Flow::Output),
-            Flow::Output,
-            want.output.as_deref(),
-        )?;
-        changed.push(format!(
-            "sortie → {}",
-            engine.route_label(Flow::Output, want.output.as_deref())
-        ));
+    let mut pending = 0usize;
+    for (flow, wanted) in [
+        (Flow::Output, want.output.as_deref()),
+        (Flow::Input, want.input.as_deref()),
+    ] {
+        if app.route(flow) == wanted {
+            if app.pending_for(flow).is_some() {
+                engine.pending.clear(&app.info.key, flow);
+            }
+            continue;
+        }
+        if app.pending_for(flow) == Some(wanted) {
+            continue;
+        }
+        let label = match flow {
+            Flow::Output => "sortie",
+            Flow::Input => "entrée",
+        };
+        let target = engine.route_label(flow, wanted);
+        let has_session = match flow {
+            Flow::Output => !app.output_pids.is_empty(),
+            Flow::Input => !app.input_pids.is_empty(),
+        };
+        if has_session {
+            engine.apply_route(&app.pids_for(flow), flow, wanted)?;
+            engine.pending.clear(&app.info.key, flow);
+            changed.push(format!("{label} → {target}"));
+        } else {
+            engine
+                .pending
+                .set(&app.info.key, flow, wanted.map(str::to_string), true);
+            pending += 1;
+            changed.push(format!("{label} → {target} (en attente de lecture)"));
+        }
     }
-    if app.route(Flow::Input) != want.input.as_deref() {
-        engine.apply_route(
-            &app.pids_for(Flow::Input),
-            Flow::Input,
-            want.input.as_deref(),
-        )?;
-        changed.push(format!(
-            "entrée → {}",
-            engine.route_label(Flow::Input, want.input.as_deref())
-        ));
-    }
-    if changed.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(changed.join(", ")))
-    }
+    Ok(WantApplied {
+        change: if changed.is_empty() {
+            None
+        } else {
+            Some(changed.join(", "))
+        },
+        pending,
+    })
 }
 
 /// Boucle principale du fil audio.
@@ -699,44 +884,56 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                         dirty = true;
                         continue;
                     };
-                    let device_name = device
-                        .as_deref()
-                        .and_then(|id| engine.state.devices.find(flow, id))
-                        .map(|d| d.name.clone());
-                    match engine.apply_route(&app.pids_for(flow), flow, device.as_deref()) {
-                        Ok(()) => {
-                            let name = &app.info.name;
-                            let text = match (flow, device_name.as_deref()) {
-                                (Flow::Output, Some(dev)) => format!(
-                                    "{name} : sortie réglée sur « {dev} ». Si le son ne bascule pas tout de suite, mettez la lecture en pause puis relancez-la."
-                                ),
-                                (Flow::Output, None) => format!(
-                                    "{name} suit de nouveau la sortie par défaut de Windows."
-                                ),
-                                (Flow::Input, Some(dev)) => {
-                                    format!("{name} : micro réglé sur « {dev} ».")
-                                }
-                                (Flow::Input, None) => {
-                                    format!("{name} suit de nouveau le micro par défaut de Windows.")
-                                }
-                            };
-                            emit(WorkerMessage::Notice(Notice::success(text)));
+                    let target = engine.route_label(flow, device.as_deref());
+                    let name = app.info.name.clone();
+                    let has_session = match flow {
+                        Flow::Output => !app.output_pids.is_empty(),
+                        Flow::Input => !app.input_pids.is_empty(),
+                    };
+                    if !has_session {
+                        // Application ouverte mais sans son dans ce flux :
+                        // Windows refuse le routage sans session audio. Le
+                        // choix est retenu et appliqué dès la lecture.
+                        engine
+                            .pending
+                            .set(&app.info.key, flow, device.clone(), false);
+                        emit(WorkerMessage::Notice(Notice::info(pending_route_text(
+                            &name,
+                            flow,
+                            device.as_deref(),
+                            &target,
+                        ))));
+                    } else {
+                        match engine.apply_route(&app.pids_for(flow), flow, device.as_deref()) {
+                            Ok(()) => {
+                                engine.pending.clear(&app.info.key, flow);
+                                emit(WorkerMessage::Notice(Notice::success(route_success_text(
+                                    &name,
+                                    flow,
+                                    device.as_deref(),
+                                    &target,
+                                ))));
+                            }
+                            Err(error) => emit(WorkerMessage::Notice(Notice::error(format!(
+                                "{name} : {error}"
+                            )))),
                         }
-                        Err(error) => emit(WorkerMessage::Notice(Notice::error(format!(
-                            "{} : {error}",
-                            app.info.name
-                        )))),
                     }
                     dirty = true;
                 }
                 Command::SetProfileWants { profile, wants: new_wants } => {
                     applied.clear();
                     failures.clear();
+                    // Un nouveau profil remplace les réglages en attente de
+                    // l'ancien ; les choix manuels en attente restent.
+                    engine.pending.clear_profile();
+                    engine.refresh_state();
                     profile_name = profile;
                     wants = new_wants;
                     if let Some(list) = wants.as_ref() {
                         let mut configured = 0usize;
                         let mut pending = 0usize;
+                        let mut pending_sound = 0usize;
                         let mut errors = 0usize;
                         let display_name = profile_name.clone().unwrap_or_default();
                         for want in list {
@@ -744,10 +941,11 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                                 pending += 1;
                                 continue;
                             };
-                            match apply_want(&engine, &app, want) {
-                                Ok(_) => {
+                            match apply_want(&mut engine, &app, want) {
+                                Ok(result) => {
                                     applied.insert(want.key.clone());
                                     configured += 1;
+                                    pending_sound += result.pending;
                                 }
                                 Err(message) => {
                                     errors += 1;
@@ -770,6 +968,11 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                             let mut text = format!(
                                 "Profil « {display_name} » appliqué : {configured} application(s) configurée(s)"
                             );
+                            if pending_sound > 0 {
+                                text.push_str(&format!(
+                                    ", {pending_sound} réglage(s) en attente de lecture"
+                                ));
+                            }
                             if pending > 0 {
                                 text.push_str(&format!(
                                     ", {pending} en attente de démarrage"
@@ -818,11 +1021,11 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                         continue;
                     }
                 }
-                match apply_want(&engine, &app, want) {
-                    Ok(change) => {
+                match apply_want(&mut engine, &app, want) {
+                    Ok(result) => {
                         applied.insert(want.key.clone());
                         failures.remove(&want.key);
-                        if let Some(change) = change {
+                        if let Some(change) = result.change {
                             changed_any = true;
                             emit(WorkerMessage::Notice(Notice::info(format!(
                                 "Profil « {display_name} » : {} — {change}.",
@@ -855,6 +1058,81 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
             if changed_any {
                 engine.refresh_state();
             }
+        }
+
+        // Réglages en attente : une application ouverte sans son reçoit son
+        // routage dès qu'elle a une session active dans le flux concerné.
+        let mut pending_applied = false;
+        for key in engine.pending.keys() {
+            let Some(app) = engine.find_app(&key) else {
+                continue;
+            };
+            for flow in [Flow::Output, Flow::Input] {
+                let Some(desired) = engine.pending.route(&key, flow) else {
+                    continue;
+                };
+                let has_session = match flow {
+                    Flow::Output => !app.output_pids.is_empty(),
+                    Flow::Input => !app.input_pids.is_empty(),
+                };
+                if !has_session {
+                    continue;
+                }
+                let from_profile = engine.pending.from_profile(&key, flow);
+                let label = engine.route_label(flow, desired.as_deref());
+                match engine.apply_route(&app.pids_for(flow), flow, desired.as_deref()) {
+                    Ok(()) => {
+                        engine.pending.clear(&key, flow);
+                        emit(WorkerMessage::Notice(Notice::success(
+                            route_success_text(
+                                &app.info.name,
+                                flow,
+                                desired.as_deref(),
+                                &label,
+                            ),
+                        )));
+                        pending_applied = true;
+                    }
+                    Err(error) => {
+                        engine.pending.clear(&key, flow);
+                        // Un réglage de profil qui échoue repasse par le
+                        // veilleur (nouvel essai dans 6 s) ; un choix manuel
+                        // affiche l'erreur une fois.
+                        let handled_by_profile = if from_profile {
+                            if let Some(display_name) = profile_name.as_ref() {
+                                let full = format!(
+                                    "Profil « {display_name} » — {} : {error}",
+                                    app.info.name
+                                );
+                                applied.remove(&key);
+                                failures.insert(
+                                    key.clone(),
+                                    FailureState {
+                                        at: Instant::now(),
+                                        message: full.clone(),
+                                    },
+                                );
+                                emit(WorkerMessage::Notice(Notice::error(full)));
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if !handled_by_profile {
+                            emit(WorkerMessage::Notice(Notice::error(format!(
+                                "{} : {error}",
+                                app.info.name
+                            ))));
+                        }
+                        pending_applied = true;
+                    }
+                }
+            }
+        }
+        if pending_applied {
+            engine.refresh_state();
         }
 
         // N'envoyer une photo (et ne réveiller l'interface) que si l'état a
@@ -987,6 +1265,10 @@ fn route_error_text(hr: windows::core::HRESULT, flow: Flow, has_device: bool) ->
     let code = hr.0 as u32;
     match code {
         0x8007_0005 => "Windows a refusé l'accès à cette application. Elle est peut-être protégée ou lancée par un autre utilisateur.".to_string(),
+        0x8007_0057 => match flow {
+            Flow::Output => "Windows ne peut pas router cette application tant qu'elle ne joue pas de son. Lancez une lecture, puis réessayez.".to_string(),
+            Flow::Input => "Windows ne peut pas router cette application tant qu'elle n'utilise pas le micro. Lancez une capture, puis réessayez.".to_string(),
+        },
         0x8007_0002 | 0x8007_0490 => format!(
             "{} introuvable : {} a peut-être été fermé ou débranché. Actualisez la liste, puis réessayez.",
             if has_device { "Appareil" } else { "Application" },
@@ -1058,6 +1340,56 @@ mod tests {
         assert!(text.contains("micro"));
         let text = route_error_text(hr, Flow::Output, false);
         assert!(text.contains("Application introuvable"));
+        let no_output = route_error_text(windows::core::HRESULT(0x8007_0057u32 as i32), Flow::Output, true);
+        assert!(no_output.contains("joue pas de son"));
+        let no_input = route_error_text(windows::core::HRESULT(0x8007_0057u32 as i32), Flow::Input, true);
+        assert!(no_input.contains("micro"));
+    }
+
+    #[test]
+    fn pending_routes_keep_manual_choices_and_clear_profile_ones() {
+        let mut pending = PendingRoutes::default();
+        pending.set("Discord.exe", Flow::Output, Some("iem".into()), true);
+        pending.set("discord.exe", Flow::Input, None, false);
+        pending.set("Brave.exe", Flow::Output, None, true);
+        assert_eq!(
+            pending.keys(),
+            vec!["brave.exe".to_string(), "discord.exe".to_string()]
+        );
+        assert_eq!(
+            pending.route("DISCORD.EXE", Flow::Output),
+            Some(Some("iem".into()))
+        );
+        assert_eq!(pending.route("discord.exe", Flow::Input), Some(None));
+        assert!(pending.from_profile("discord.exe", Flow::Output));
+        assert!(!pending.from_profile("discord.exe", Flow::Input));
+        assert_eq!(
+            pending.list("discord.exe"),
+            vec![
+                (Flow::Output, Some("iem".to_string())),
+                (Flow::Input, None)
+            ]
+        );
+        pending.clear_profile();
+        assert_eq!(pending.route("discord.exe", Flow::Output), None);
+        assert_eq!(pending.route("brave.exe", Flow::Output), None);
+        assert_eq!(pending.route("discord.exe", Flow::Input), Some(None));
+        pending.clear("discord.exe", Flow::Input);
+        assert!(pending.keys().is_empty());
+    }
+
+    #[test]
+    fn route_texts_are_french_and_flow_specific() {
+        let out = route_success_text("Discord", Flow::Output, Some("dev"), "Casque");
+        assert!(out.contains("sortie réglée sur « Casque »"));
+        let input = route_success_text("Discord", Flow::Input, Some("dev"), "Micro");
+        assert!(input.contains("micro réglé sur « Micro »"));
+        let default = route_success_text("Discord", Flow::Output, None, "");
+        assert!(default.contains("sortie par défaut"));
+        let pending = pending_route_text("Discord", Flow::Output, Some("dev"), "Casque");
+        assert!(pending.contains("dès que l'application joue du son"));
+        let pending_input = pending_route_text("Discord", Flow::Input, None, "");
+        assert!(pending_input.contains("utilisera le micro"));
     }
 
     #[test]
@@ -1072,13 +1404,64 @@ mod tests {
             info,
             output_pids: vec![10],
             input_pids: vec![],
+            pids: vec![99],
             output_route: None,
             input_route: None,
+            pending: vec![],
             volume: None,
             muted: false,
         };
         assert_eq!(app.pids_for(Flow::Output), vec![10]);
         assert_eq!(app.pids_for(Flow::Input), vec![10]);
+    }
+
+    #[test]
+    fn pids_for_uses_window_pids_when_silent() {
+        let info = Arc::new(AppInfo {
+            key: "silencieuse.exe".into(),
+            exe: "silencieuse.exe".into(),
+            name: "Silencieuse".into(),
+            icon: None,
+        });
+        let app = AppAudio {
+            info,
+            output_pids: vec![],
+            input_pids: vec![],
+            pids: vec![7, 8],
+            output_route: None,
+            input_route: None,
+            pending: vec![],
+            volume: None,
+            muted: false,
+        };
+        assert_eq!(app.pids_for(Flow::Output), vec![7, 8]);
+        assert_eq!(app.pids_for(Flow::Input), vec![7, 8]);
+    }
+
+    #[test]
+    fn shown_route_prefers_pending_choice() {
+        let info = Arc::new(AppInfo {
+            key: "silencieuse.exe".into(),
+            exe: "silencieuse.exe".into(),
+            name: "Silencieuse".into(),
+            icon: None,
+        });
+        let app = AppAudio {
+            info,
+            output_pids: vec![],
+            input_pids: vec![],
+            pids: vec![7],
+            output_route: Some("windows-device".into()),
+            input_route: None,
+            pending: vec![(Flow::Output, Some("choisi".into())), (Flow::Input, None)],
+            volume: None,
+            muted: false,
+        };
+        assert_eq!(app.output_route.as_deref(), Some("windows-device"));
+        assert_eq!(app.pending_for(Flow::Output), Some(Some("choisi")));
+        assert_eq!(app.shown_route(Flow::Output), Some("choisi"));
+        assert_eq!(app.pending_for(Flow::Input), Some(None));
+        assert_eq!(app.shown_route(Flow::Input), None);
     }
 
     #[test]
@@ -1099,6 +1482,8 @@ mod tests {
             info: info(key),
             output_pids,
             input_pids,
+            pids: vec![],
+            pending: vec![],
             output_route: output_route.map(str::to_string),
             input_route: input_route.map(str::to_string),
             volume: None,

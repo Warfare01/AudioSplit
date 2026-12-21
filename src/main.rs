@@ -224,7 +224,7 @@ fn run_diagnostic() {
         println!("  - {}{default_mark}  {}", device.name, device.id);
     }
 
-    println!("\nApplications actives ({}) :", snapshot.apps.len());
+    println!("\nApplications détectées ({}) :", snapshot.apps.len());
     for app in &snapshot.apps {
         let mut flags = Vec::new();
         if app.is_playing() {
@@ -240,25 +240,34 @@ fn run_diagnostic() {
                 None => format!("introuvable ({id})"),
             },
         };
+        let shown_label = |flow: Flow| {
+            let text = route_label(flow, app.shown_route(flow));
+            if app.pending_for(flow).is_some() {
+                format!("{text} (en attente de lecture)")
+            } else {
+                text
+            }
+        };
         let volume = match app.volume {
             Some(percent) if app.muted => format!("volume {percent} % (muet)"),
             Some(percent) => format!("volume {percent} %"),
             None => "volume non réglable".to_string(),
         };
         println!(
-            "  - {} ({}) [{}] — sortie : {} · micro : {} · {} · pids sortie {:?} / entrée {:?}",
+            "  - {} ({}) [{}] — sortie : {} · micro : {} · {} · pids sortie {:?} / entrée {:?} / processus {:?}",
             app.info.name,
             app.info.exe,
             flags.join(" + "),
-            route_label(Flow::Output, app.output_route.as_deref()),
-            route_label(Flow::Input, app.input_route.as_deref()),
+            shown_label(Flow::Output),
+            shown_label(Flow::Input),
             volume,
             app.output_pids,
-            app.input_pids
+            app.input_pids,
+            app.pids
         );
     }
     if snapshot.apps.is_empty() {
-        println!("  (aucune application ne joue ou n'enregistre du son en ce moment)");
+        println!("  (aucune application ouverte ni active en ce moment)");
     }
 }
 

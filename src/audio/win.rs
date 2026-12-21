@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, PROPERTYKEY};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC, HGDIOBJ,
@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{
@@ -22,9 +23,11 @@ use windows::Win32::UI::Shell::{
     SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DI_NORMAL, DestroyIcon, DrawIconEx, GetIconInfo, HICON, ICONINFO,
+    DI_NORMAL, DestroyIcon, DrawIconEx, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetIconInfo,
+    GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, HICON,
+    ICONINFO, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
-use windows::core::{GUID, PCWSTR, PWSTR};
+use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
 
 use super::IconRgba;
 
@@ -398,5 +401,112 @@ unsafe fn draw_hicon_rgba(icon: HICON, width: u32, height: u32) -> Option<Vec<u8
         let _ = DeleteObject(HGDIOBJ(dib.0));
         let _ = DeleteDC(dc);
         pixels
+    }
+}
+
+/// Classes de fenêtres système à ignorer : bureau, barre des tâches, menus de
+/// Windows et cadres des applications du Store (hébergés par
+/// ApplicationFrameHost.exe, pas par l'application elle-même).
+const SHELL_WINDOW_CLASSES: [&str; 6] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Windows.UI.Core.CoreWindow",
+    "ApplicationFrameWindow",
+];
+
+fn is_shell_window_class(class_name: &str) -> bool {
+    SHELL_WINDOW_CLASSES
+        .iter()
+        .any(|class| class_name.eq_ignore_ascii_case(class))
+}
+
+/// Processus des applications ouvertes : une entrée par fenêtre principale
+/// visible et titrée. Le focus n'intervient pas : une application ouverte en
+/// arrière-plan est listée comme celle au premier plan.
+pub fn open_app_process_ids() -> Vec<u32> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let pids = unsafe { &mut *(lparam.0 as *mut Vec<u32>) };
+        if let Some(pid) = unsafe { main_window_pid(hwnd) } {
+            pids.push(pid);
+        }
+        BOOL(1)
+    }
+
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(collect),
+            LPARAM((&mut pids as *mut Vec<u32>) as isize),
+        );
+    }
+    pids
+}
+
+/// Processus propriétaire d'une fenêtre principale, ou `None` si la fenêtre
+/// n'en est pas une (masquée, sans titre, outil, cloaked, système).
+unsafe fn main_window_pid(hwnd: HWND) -> Option<u32> {
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) <= 0 {
+            return None;
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0 {
+            return None;
+        }
+        let mut class = [0u16; 128];
+        let len = GetClassNameW(hwnd, &mut class);
+        if len > 0 {
+            let class_name = String::from_utf16_lossy(&class[..len as usize]);
+            if is_shell_window_class(&class_name) {
+                return None;
+            }
+        }
+        // Fenêtre « cloaked » : gardée visible par Windows mais non affichée
+        // (application du Store en veille, autre bureau virtuel, etc.).
+        let mut cloaked: u32 = 0;
+        let cloaked_ok = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            size_of::<u32>() as u32,
+        )
+        .is_ok();
+        if cloaked_ok && cloaked != 0 {
+            return None;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut rect).is_ok() && (rect.right <= rect.left || rect.bottom <= rect.top)
+        {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == 4 || pid == std::process::id() {
+            return None;
+        }
+        Some(pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_window_classes_are_ignored() {
+        assert!(is_shell_window_class("Progman"));
+        assert!(is_shell_window_class("workerw"));
+        assert!(is_shell_window_class("Shell_TrayWnd"));
+        assert!(is_shell_window_class("ApplicationFrameWindow"));
+        assert!(!is_shell_window_class("Chrome_WidgetWin_1"));
+        assert!(!is_shell_window_class("Notepad"));
+        assert!(!is_shell_window_class(""));
     }
 }

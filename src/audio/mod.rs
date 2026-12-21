@@ -96,7 +96,7 @@ pub struct AppInfo {
     pub icon: Option<Arc<IconRgba>>,
 }
 
-/// Une application qui joue ou enregistre du son en ce moment.
+/// Une application ouverte (fenêtre visible) ou qui joue / enregistre du son.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppAudio {
     pub info: Arc<AppInfo>,
@@ -104,12 +104,19 @@ pub struct AppAudio {
     pub output_pids: Vec<u32>,
     /// Processus ayant une session d'enregistrement active.
     pub input_pids: Vec<u32>,
+    /// Processus connus de l'application : fenêtres ouvertes et sessions audio.
+    /// Sert à lire le routage mémorisé par Windows et à cibler ses processus.
+    pub pids: Vec<u32>,
     /// Sortie mémorisée par Windows pour cette application (`None` = suit la
     /// sortie par défaut de Windows).
     pub output_route: Option<String>,
     /// Micro mémorisé par Windows pour cette application (`None` = suit
     /// l'entrée par défaut de Windows).
     pub input_route: Option<String>,
+    /// Réglages choisis pour une application ouverte sans son dans le flux
+    /// concerné : Windows refuse le routage tant qu'elle n'a pas de session
+    /// audio. Ils s'appliquent dès qu'elle joue du son ou utilise le micro.
+    pub pending: Vec<(Flow, Option<String>)>,
     /// Volume de lecture de l'application (0 à 100). `None` si l'application
     /// n'a pas de session de lecture réglable pour le moment.
     pub volume: Option<u8>,
@@ -120,7 +127,9 @@ pub struct AppAudio {
 impl AppAudio {
     /// Processus à cibler pour changer le réglage d'un flux. Si l'application
     /// n'a pas de session dans ce flux, on cible quand même ses processus
-    /// actifs : Windows associe la politique à l'application.
+    /// actifs : Windows associe la politique à l'application. Une application
+    /// sans aucune session audio n'est pas routée directement (Windows refuse
+    /// sans session) : son choix passe par `pending`.
     pub fn pids_for(&self, flow: Flow) -> Vec<u32> {
         let preferred = match flow {
             Flow::Output => &self.output_pids,
@@ -130,8 +139,10 @@ impl AppAudio {
             preferred.clone()
         } else if !self.output_pids.is_empty() {
             self.output_pids.clone()
-        } else {
+        } else if !self.input_pids.is_empty() {
             self.input_pids.clone()
+        } else {
+            self.pids.clone()
         }
     }
 
@@ -139,6 +150,24 @@ impl AppAudio {
         match flow {
             Flow::Output => self.output_route.as_deref(),
             Flow::Input => self.input_route.as_deref(),
+        }
+    }
+
+    /// Réglage en attente pour ce flux : `Some(None)` = retour au choix par
+    /// défaut, `Some(Some(id))` = appareil choisi, `None` = rien en attente.
+    pub fn pending_for(&self, flow: Flow) -> Option<Option<&str>> {
+        self.pending
+            .iter()
+            .find(|(f, _)| *f == flow)
+            .map(|(_, device)| device.as_deref())
+    }
+
+    /// Choix à afficher dans les menus : le réglage en attente s'il existe,
+    /// sinon le réglage mémorisé par Windows.
+    pub fn shown_route(&self, flow: Flow) -> Option<&str> {
+        match self.pending_for(flow) {
+            Some(device) => device,
+            None => self.route(flow),
         }
     }
 

@@ -583,7 +583,7 @@ impl App {
         }
         if self.snapshot.apps.is_empty() {
             self.push_toast(Notice::error(
-                "Aucune application audio détectée. Lancez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil.",
+                "Aucune application détectée. Ouvrez vos applications, réglez leur sortie ou leur micro, puis enregistrez le profil.",
             ));
             return;
         }
@@ -594,8 +594,8 @@ impl App {
             .map(|app| ProfileApp {
                 exe: app.info.key.clone(),
                 display_name: app.info.name.clone(),
-                output: app.output_route.clone(),
-                input: app.input_route.clone(),
+                output: app.shown_route(Flow::Output).map(str::to_string),
+                input: app.shown_route(Flow::Input).map(str::to_string),
             })
             .collect();
         let count = apps.len();

@@ -53,12 +53,17 @@ impl App {
             ui.add_space(6.0);
             help_paragraph(
                 ui,
+                "Le tableau de bord liste toutes les applications ouvertes, pas seulement celle au premier plan : le focus n'a aucune importance. Une application ouverte sans son en cours y figure déjà et peut recevoir sa sortie et son micro : le choix est retenu (mention « Routage en attente ») et s'applique dès qu'elle joue du son ou utilise le micro. Une application sans fenêtre visible (zone de notification) ou une application du Store hébergée par « Cadre d'application Windows » (Calculatrice, Photos…) n'apparaît que lorsqu'elle joue ou enregistre du son.",
+            );
+            ui.add_space(6.0);
+            help_paragraph(
+                ui,
                 "Le volume de chaque sortie (casque, écouteurs, haut-parleurs) se règle dans la section « Volume des sorties » du tableau de bord, avec un bouton pour couper le son. C'est le volume général de l'appareil dans Windows : il reste actif quand AudioSplit est fermé.",
             );
             ui.add_space(6.0);
             help_paragraph(
                 ui,
-                "Le volume de chaque application qui joue du son se règle avec son propre curseur (0 à 100 %) et son bouton muet, dans le tableau de bord comme dans le panneau rapide. C'est le volume par application de Windows : les autres applications ne changent pas. Le volume des sorties et le volume des applications ne font pas partie des profils.",
+                "Le volume de chaque application qui joue du son se règle avec son propre curseur (0 à 100 %) et son bouton muet, dans le tableau de bord comme dans le panneau rapide. Une application ouverte qui ne joue pas de son affiche « Volume réglable quand l'application joue du son ». C'est le volume par application de Windows : les autres applications ne changent pas. Le volume des sorties et le volume des applications ne font pas partie des profils.",
             );
             ui.add_space(6.0);
             help_paragraph(
@@ -124,7 +129,7 @@ impl App {
         ui.add_space(12.0);
 
         help_card(ui, None, "Limites connues", |ui| {
-            help_bullet(ui, "Une application n'apparaît dans le tableau de bord que lorsqu'elle joue ou enregistre du son.");
+            help_bullet(ui, "Une application sans fenêtre visible (icône de la zone de notification, service en arrière-plan) ou une application du Store hébergée par « Cadre d'application Windows » n'apparaît que lorsqu'elle joue ou enregistre du son ; les fenêtres système (bureau, barre des tâches) ne sont pas listées.");
             help_bullet(ui, "Les sons système de Windows ne sont pas routés par application.");
             help_bullet(ui, "Le volume d'une application se règle pour ses lectures en cours : une application qui n'a pas de lecture en cours n'a pas de curseur. Le volume d'un micro n'est pas réglable.");
             help_bullet(ui, "Le volume des sorties est commun à toutes les applications envoyées vers la même sortie ; pour baisser une seule application, utilisez son propre curseur.");
