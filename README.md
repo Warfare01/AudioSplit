@@ -52,10 +52,15 @@ casque pour le jeu.
 - **Applications** : liste des applications qui jouent ou enregistrent du son
   en ce moment, avec leur **icône** et leur **nom** (extraits de l'exécutable).
 - **Routage de sortie** : pour chaque application, choisir la sortie audio. Le
-  réglage est mémorisé par Windows et reste actif après la fermeture
-  d'AudioSplit ou le redémarrage de l'application.
+  réglage s'applique immédiatement. À la fermeture complète d'AudioSplit (menu
+  « Quitter AudioSplit » ou fermeture sans zone de notification), les
+  applications reviennent à la sortie par défaut de Windows et les appareils
+  par défaut qu'AudioSplit avait changés sont rétablis : aucun routage ne reste
+  appliqué une fois l'application fermée (les volumes restent ceux de Windows).
+  Un profil actif est réappliqué au lancement suivant.
 - **Choix du micro** : pour chaque application, choisir le micro qu'elle
-  utilise. Même comportement : immédiat et mémorisé.
+  utilise. Même comportement : immédiat, puis remis au micro par défaut à la
+  fermeture.
 - **Profils** : enregistrer les réglages actuels sous un nom (par exemple
   « Jeu + navigateur »), les appliquer, les réappliquer ou les supprimer en un
   clic. Un profil actif s'applique aux applications ouvertes et à chaque
@@ -108,18 +113,18 @@ Pour construire l'installateur, il faut aussi **NSIS 3**
 
 ## Installation avec l'installateur (Windows)
 
-L'installateur `AudioSplit-2.2.0-setup.exe` se trouve :
+L'installateur `AudioSplit-2.3.0-setup.exe` se trouve :
 
-- dans les **fichiers joints (assets)** de la version 2.2.0 sur la page des
+- dans les **fichiers joints (assets)** de la version 2.3.0 sur la page des
   versions publiées (Releases) de GitHub ;
 - dans le dossier [`dist/`](dist/) du dépôt (lien de téléchargement direct :
-  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.2.0-setup.exe>) ;
+  <https://github.com/Warfare01/AudioSplit/raw/main/dist/AudioSplit-2.3.0-setup.exe>) ;
 - ou dans `dist\` après `installer\build.ps1` (voir ci-dessous).
 
 Il installe AudioSplit pour l'utilisateur courant, **sans droits
 administrateur**, et laisse choisir le dossier d'installation :
 
-1. Lancez `AudioSplit-2.2.0-setup.exe`.
+1. Lancez `AudioSplit-2.3.0-setup.exe`.
 2. Lisez et acceptez la licence GNU GPL v3.
 3. Choisissez le **dossier d'installation** : par défaut
    `%LOCALAPPDATA%\Programs\AudioSplit`. Le bouton **Parcourir…** permet de
@@ -154,7 +159,7 @@ mode silencieux (`uninstall.exe /S`), les profils sont conservés.
 Installation silencieuse dans un dossier choisi (scripts) :
 
 ```powershell
-.\AudioSplit-2.2.0-setup.exe /S /D=D:\Programmes\AudioSplit
+.\AudioSplit-2.3.0-setup.exe /S /D=D:\Programmes\AudioSplit
 ```
 
 (`/D=` doit être le dernier argument, sans guillemets, même si le chemin
@@ -163,9 +168,8 @@ l'installation silencieuse s'arrête avant toute écriture avec le **code de
 sortie 2** et ne crée ni raccourci ni entrée dans le registre.
 
 Mettre à jour : relancez simplement le nouvel installateur ; il remplace les
-fichiers dans le dossier existant et conserve les profils. Les réglages
-mémorisés par Windows et les profils ne sont jamais touchés par une
-réinstallation.
+fichiers dans le dossier existant et conserve les profils. Les profils et les
+réglages d'AudioSplit ne sont jamais touchés par une réinstallation.
 
 ---
 
@@ -204,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ```
 
 Le script compile la version publiée puis lance NSIS. Le fichier produit est
-`dist\AudioSplit-2.2.0-setup.exe`. Pour lancer NSIS directement (version publiée
+`dist\AudioSplit-2.3.0-setup.exe`. Pour lancer NSIS directement (version publiée
 déjà compilée) :
 
 ```powershell
@@ -270,6 +274,14 @@ l'onglet **Paramètres** (aucun raccourci à créer à la main).
    relancez-la** (inutile de redémarrer l'application).
 5. Choisir « Par défaut » efface le réglage mémorisé pour cette application :
    elle suit de nouveau les appareils par défaut de Windows.
+
+À la fermeture complète d'AudioSplit (menu « Quitter AudioSplit » ou fermeture
+de la fenêtre sans zone de notification), ses réglages de routage ne restent
+pas appliqués : les routages par application sont retirés, les applications
+suivent de nouveau les appareils par défaut et les appareils par défaut
+qu'AudioSplit avait changés sont rétablis. Les volumes restent ceux de Windows.
+Les profils enregistrés restent dans `config.toml` ; un profil actif est
+réappliqué au lancement suivant (ses appareils par défaut et ses applications).
 
 Une application n'apparaît dans la liste que lorsqu'elle a une session audio
 **active** (elle joue ou enregistre du son). Lancez une lecture pour la faire
@@ -343,8 +355,10 @@ Les profils sont stockés dans `%APPDATA%\AudioSplit\config.toml`.
   l'application.
 - **Clic gauche** sur l'icône : rouvre la fenêtre.
 - **Clic droit** : menu « Ouvrir AudioSplit » et « Quitter AudioSplit ».
-- « Quitter » arrête complètement l'application (les réglages sont déjà
-  enregistrés à chaque changement).
+- « Quitter » arrête complètement l'application : les routages par application
+  sont retirés et les appareils par défaut changés par AudioSplit sont
+  rétablis. Les profils et les réglages d'AudioSplit restent enregistrés dans
+  `config.toml` ; un profil actif est réappliqué au lancement suivant.
 
 ### Paramètres
 
@@ -369,9 +383,9 @@ Page **Paramètres** (menu de gauche) :
 - **Fenêtre et zone de notification** : l'interrupteur « Fermer la fenêtre
   laisse AudioSplit actif dans la zone de notification » (activé par défaut).
   Désactivé, le bouton × quitte complètement AudioSplit : le raccourci du
-  panneau et le profil actif s'arrêtent ; les routages déjà choisis restent
-  mémorisés par Windows. Option enregistrée dans `config.toml`
-  (`close_to_tray = false`).
+  panneau s'arrête, les routages par application sont retirés et les appareils
+  par défaut changés par AudioSplit sont rétablis. Option enregistrée dans
+  `config.toml` (`close_to_tray = false`).
 - **Raccourci du panneau rapide** : affiche le raccourci actuel, avec les
   boutons **Changer** et **Par défaut** (même réglage que le bloc du menu et la
   carte du panneau rapide).
@@ -491,7 +505,7 @@ Remarques :
 
 | Réglage | Emplacement |
 | --- | --- |
-| Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Mémorisés par **Windows 11** (même mécanisme que le mélangeur de volume). Ils restent actifs quand AudioSplit est fermé. |
+| Routage de chaque application (sortie et micro) et appareils par défaut de Windows | Appliqués via **Windows 11** (même mécanisme que le mélangeur de volume) tant qu'AudioSplit est ouvert. À la fermeture, les routages par application sont effacés et les appareils par défaut changés par AudioSplit sont rétablis. Les profils permettent de les réappliquer au lancement suivant. |
 | Volume de chaque sortie (curseur et muet) | Mémorisé par **Windows** (volume général de l'appareil, le même que dans le mélangeur de volume). Il reste actif quand AudioSplit est fermé. |
 | Volume de chaque application (curseur et muet) | Réglé sur les sessions de lecture en cours via **Windows** (même réglage que le mélangeur de volume par application). Il n'est pas enregistré dans les profils. |
 | Profils, profil actif, raccourci du panneau rapide, thème et option de fermeture | `%APPDATA%\AudioSplit\config.toml` (TOML, UTF-8). |
@@ -577,6 +591,12 @@ output = "{0.0.0.00000000}.{46a2f991-d77e-42f3-9fad-7afda620b267}"
   (même masqué dans la zone de notification) ; il doit contenir Ctrl, Alt ou
   la touche Windows, et Échap est réservé pour annuler la capture. Les autres
   applications reçoivent aussi ces touches : le raccourci n'en bloque aucune.
+- **Arrêt brutal** : la remise à l'état d'origine se fait à la fermeture normale
+  d'AudioSplit (menu « Quitter AudioSplit » ou fermeture de la fenêtre quand
+  l'option de la zone de notification est désactivée). Si le processus est tué
+  de force (Gestionnaire des tâches, arrêt forcé de Windows), Windows peut
+  conserver les routages et les appareils par défaut jusqu'à la prochaine
+  fermeture normale.
 - **Démarrage automatique** : l'option de l'onglet Paramètres ajoute une entrée
   dans le registre de l'utilisateur courant ; Windows peut la désactiver dans
   le Gestionnaire des tâches. Les thèmes à couleurs libres ne sont pas
@@ -644,7 +664,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
 │   ├── audiosplit.nsi         # script NSIS de l'installateur (choix du dossier)
 │   └── build.ps1              # compile la version publiée puis l'installateur
 ├── dist/
-│   └── AudioSplit-2.2.0-setup.exe  # installateur Windows (choix du dossier)
+│   └── AudioSplit-2.3.0-setup.exe  # installateur Windows (choix du dossier)
 ├── assets/
 │   ├── icon.ico               # icône de l'exécutable (16 à 256 px, 9 tailles)
 │   └── icon.png               # aperçu 256 px
@@ -668,6 +688,7 @@ En cas de doute, `audiosplit.exe --diagnostic` affiche l'état audio réel
     │   ├── mod.rs             # types partagés (Flow, DeviceInfo, Snapshot, Command…)
     │   ├── engine.rs          # fil de travail : WASAPI, routage, veilleur de profils
     │   ├── policy_config.rs   # interface COM non documentée IAudioPolicyConfigFactory
+    │   ├── restore.rs         # remise à l'état d'origine de Windows à la fermeture
     │   └── win.rs             # utilitaires Win32 (processus, icônes, version…)
     └── ui/
         ├── mod.rs             # état de l'interface, barre latérale, barre du haut, toasts
@@ -691,13 +712,16 @@ Séparation des rôles :
     `IAudioSessionEnumerator`, `IAudioSessionControl2` (WASAPI).
   - Routage par application : `IAudioPolicyConfigFactory` (Windows 11),
     méthodes `SetPersistedDefaultAudioEndpoint` /
-    `GetPersistedDefaultAudioEndpoint`, appelées par COM direct (vtable) car
-    l'interface n'est pas documentée. **Tout ce code est isolé et commenté dans
-    `src/audio/policy_config.rs`.** Les trois rôles (`eMultimedia`, `eConsole`,
-    `eCommunications`) sont réglés ensemble ; la lecture se fait sur
-    `eMultimedia`.
+    `GetPersistedDefaultAudioEndpoint` / `ClearAllPersistedApplicationDefaultEndpoints`,
+    appelées par COM direct (vtable) car l'interface n'est pas documentée.
+    **Tout ce code est isolé et commenté dans `src/audio/policy_config.rs`.**
+    Les trois rôles (`eMultimedia`, `eConsole`, `eCommunications`) sont réglés
+    ensemble ; la lecture se fait sur `eMultimedia`.
   - Appareils par défaut : `IPolicyConfig::SetDefaultEndpoint` (rôles console,
-    multimédia, communications).
+    multimédia, communications). L'interface est demandée explicitement par
+    `QueryInterface` (IID `f8679f50-850a-41cf-9c72-430f290290c8`) : sur
+    Windows 11, le pointeur `IUnknown` de `CPolicyConfigClient` n'a pas la table
+    virtuelle d'`IPolicyConfig`.
   - Volume des sorties : `IAudioEndpointVolume` (WASAPI),
     `GetMasterVolumeLevelScalar` / `SetMasterVolumeLevelScalar` et
     `GetMute` / `SetMute`.
@@ -707,6 +731,19 @@ Séparation des rôles :
   - Le veilleur de profil actif réessaie toutes les 6 secondes les
     applications qui ont échoué (appareil débranché) et ne répète pas les
     messages d'erreur identiques.
+- **Remise à l'état d'origine à la fermeture** (`src/audio/restore.rs`) : le
+  fil audio tient un journal des changements de la session (applications
+  actuellement routées d'après la dernière photo, appareils par défaut
+  d'origine et derniers appareils par défaut choisis par AudioSplit). À la
+  fermeture (menu « Quitter » de la zone de notification ou `on_exit`
+  d'eframe), un verrou partagé arrête les modifications de routage en cours,
+  puis AudioSplit rend leur appareil par défaut aux applications routées,
+  efface tous les routages persistants par application
+  (`ClearAllPersistedApplicationDefaultEndpoints`) et rétablit chaque appareil
+  par défaut changé par AudioSplit si Windows l'utilise encore (un changement
+  fait entre-temps par l'utilisateur ou Windows n'est pas écrasé). Au lancement
+  suivant, un profil resté actif réapplique ses appareils par défaut et ses
+  applications. Les volumes (sorties et applications) ne sont pas modifiés.
 - **Logique des profils** (`src/config.rs` + veilleur dans `engine.rs`) :
   lecture/écriture TOML sous `%APPDATA%\AudioSplit`, validation, nettoyage,
   sauvegarde du fichier invalide, application et suivi du profil actif.
@@ -777,6 +814,10 @@ Tests unitaires inclus :
   fichier invalide mis de côté, profil actif incohérent.
 - `audio::policy_config` : format de l'identifiant d'appareil (sortie et
   entrée) et aller-retour.
+- `audio::restore` : journal des modifications de la session (appareils par
+  défaut d'origine mémorisés une fois, plan extrait une seule fois) et choix
+  des appareils par défaut à rétablir (seulement si AudioSplit les a changés et
+  que Windows utilise toujours son choix).
 - `audio::engine` : textes d'erreur en français (routage et volumes),
   choix des processus ciblés, mise en forme des noms, conversion du volume en
   pourcentage.
@@ -808,7 +849,7 @@ Diagnostic sans fenêtre ni modification :
 Exemple de sortie :
 
 ```text
-AudioSplit 2.2.0 — diagnostic
+AudioSplit 2.3.0 — diagnostic
 Build Windows : 26200
 Fichier de réglages : C:\Users\<vous>\AppData\Roaming\AudioSplit\config.toml
 Raccourci du panneau rapide : Ctrl + Num 9 + Num 8

@@ -54,8 +54,11 @@ pub fn setup(ctx: egui::Context, icon: &IconRgba) -> Result<Tray, String> {
                 if event.id.0 == MENU_SHOW {
                     show_window(&ctx_menu);
                 } else if event.id.0 == MENU_QUIT {
-                    // Les réglages sont enregistrés à chaque changement : on peut
-                    // quitter immédiatement, même si la fenêtre est masquée.
+                    // Remet le routage audio de Windows dans son état d'origine
+                    // (applications et appareils par défaut) avant de quitter,
+                    // même si la fenêtre est masquée. Les profils et les autres
+                    // réglages sont déjà enregistrés dans config.toml.
+                    crate::audio::restore::restore_on_exit();
                     std::process::exit(0);
                 }
             }

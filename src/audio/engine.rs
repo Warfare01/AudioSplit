@@ -22,6 +22,7 @@ use windows::Win32::System::Variant::{VT_BSTR, VT_LPWSTR};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
 use super::policy_config::{DefaultDeviceSetter, PolicyConfig, WIN11_BUILD};
+use super::restore;
 use super::win;
 use super::{
     APP_ICON_SIZE, AppAudio, AppInfo, Command, DeviceInfo, Devices, Flow, Notice, POLL_INTERVAL,
@@ -29,7 +30,8 @@ use super::{
 };
 
 /// `CLSID_MMDeviceEnumerator` (classe `MMDeviceEnumerator`).
-const CLSID_MMDEVICE_ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
+pub(crate) const CLSID_MMDEVICE_ENUMERATOR: GUID =
+    GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
 
 /// Période minimale entre deux tentatives d'application d'un profil qui a
 /// échoué (par exemple appareil débranché).
@@ -154,6 +156,9 @@ impl Engine {
             routing_error: self.routing_error.clone(),
             updated_at: Some(Instant::now()),
         };
+        // Applications actuellement routées vers un appareil précis : à la
+        // fermeture, elles reprendront immédiatement le chemin par défaut.
+        restore::remember_live_routes(live_routes(&self.state.apps));
     }
 
     fn info_for_pid(&mut self, pid: u32) -> Option<Arc<AppInfo>> {
@@ -326,12 +331,16 @@ impl Engine {
                 );
             }
         }
-        for &pid in pids {
-            if let Err(hr) = policy.set_endpoint(pid, flow, device_id) {
-                return Err(route_error_text(hr, flow, device_id.is_some()));
+        let outcome = restore::change_routes(|| {
+            for &pid in pids {
+                if let Err(hr) = policy.set_endpoint(pid, flow, device_id) {
+                    return Err(route_error_text(hr, flow, device_id.is_some()));
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        });
+        // `None` : la fermeture a commencé, plus aucun routage ne doit être appliqué.
+        outcome.unwrap_or(Ok(()))
     }
 
     /// Texte lisible d'un appareil cible pour un message de confirmation.
@@ -470,6 +479,22 @@ impl Engine {
     }
 }
 
+/// Liste les applications qui suivent actuellement un appareil précis (et non
+/// le choix par défaut de Windows), avec les processus à cibler pour chaque
+/// flux.
+fn live_routes(apps: &[AppAudio]) -> Vec<(Flow, Vec<u32>)> {
+    let mut routes = Vec::new();
+    for app in apps {
+        if app.output_route.is_some() {
+            routes.push((Flow::Output, app.pids_for(Flow::Output)));
+        }
+        if app.input_route.is_some() {
+            routes.push((Flow::Input, app.pids_for(Flow::Input)));
+        }
+    }
+    routes
+}
+
 /// Applique un routage de profil à une application. Renvoie la description des
 /// changements effectués (`None` si l'application était déjà bien réglée).
 fn apply_want(engine: &Engine, app: &AppAudio, want: &RouteWant) -> Result<Option<String>, String> {
@@ -518,6 +543,11 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
         }
     };
     engine.refresh_state();
+    // Appareils par défaut d'origine, avant toute modification par AudioSplit.
+    restore::remember_start(
+        engine.state.devices.default_output.clone(),
+        engine.state.devices.default_input.clone(),
+    );
     let initial = engine.state.clone();
     emit(WorkerMessage::Snapshot(initial.clone()));
     let mut last_emitted = Some(initial);
@@ -529,6 +559,9 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
     let mut next_poll = Instant::now() + POLL_INTERVAL;
 
     loop {
+        if restore::is_shutting_down() {
+            break;
+        }
         let timeout = next_poll.saturating_duration_since(Instant::now());
         let mut commands: Vec<Command> = Vec::new();
         match cmd_rx.recv_timeout(timeout) {
@@ -628,22 +661,33 @@ pub fn run_worker(cmd_rx: Receiver<Command>, emit: impl Fn(WorkerMessage)) {
                         None => emit(WorkerMessage::Notice(Notice::error(
                             "Le changement d'appareil par défaut n'est pas disponible sur ce système.",
                         ))),
-                        Some(setter) => match setter.set_default_endpoint(&device.id) {
-                            Ok(()) => {
-                                let label = match flow {
-                                    Flow::Output => "Sortie",
-                                    Flow::Input => "Entrée",
-                                };
-                                emit(WorkerMessage::Notice(Notice::success(format!(
-                                    "{label} par défaut de Windows : « {} ».",
-                                    device.name
-                                ))));
+                        Some(setter) => {
+                            let outcome = restore::change_routes(|| {
+                                let result = setter.set_default_endpoint(&device.id);
+                                if result.is_ok() {
+                                    restore::remember_default_change(flow, &device.id);
+                                }
+                                result
+                            });
+                            match outcome {
+                                Some(Ok(())) => {
+                                    let label = match flow {
+                                        Flow::Output => "Sortie",
+                                        Flow::Input => "Entrée",
+                                    };
+                                    emit(WorkerMessage::Notice(Notice::success(format!(
+                                        "{label} par défaut de Windows : « {} ».",
+                                        device.name
+                                    ))));
+                                }
+                                Some(Err(hr)) => emit(WorkerMessage::Notice(Notice::error(format!(
+                                    "Windows n'a pas pu changer l'appareil par défaut (code 0x{:08X}).",
+                                    hr.0 as u32
+                                )))),
+                                // Fermeture en cours : ne rien appliquer de plus.
+                                None => {}
                             }
-                            Err(hr) => emit(WorkerMessage::Notice(Notice::error(format!(
-                                "Windows n'a pas pu changer l'appareil par défaut (code 0x{:08X}).",
-                                hr.0 as u32
-                            )))),
-                        },
+                        }
                     }
                     dirty = true;
                 }
@@ -1035,6 +1079,41 @@ mod tests {
         };
         assert_eq!(app.pids_for(Flow::Output), vec![10]);
         assert_eq!(app.pids_for(Flow::Input), vec![10]);
+    }
+
+    #[test]
+    fn live_routes_lists_only_routed_apps_for_each_flow() {
+        let info = |key: &str| {
+            Arc::new(AppInfo {
+                key: key.into(),
+                exe: key.into(),
+                name: key.into(),
+                icon: None,
+            })
+        };
+        let app = |key: &str,
+                   output_route: Option<&str>,
+                   input_route: Option<&str>,
+                   output_pids: Vec<u32>,
+                   input_pids: Vec<u32>| AppAudio {
+            info: info(key),
+            output_pids,
+            input_pids,
+            output_route: output_route.map(str::to_string),
+            input_route: input_route.map(str::to_string),
+            volume: None,
+            muted: false,
+        };
+        let apps = vec![
+            app("a.exe", None, None, vec![1], vec![2]),
+            app("b.exe", Some("casque"), None, vec![3], vec![]),
+            app("c.exe", None, Some("micro"), vec![4], vec![5]),
+        ];
+        assert_eq!(
+            live_routes(&apps),
+            vec![(Flow::Output, vec![3]), (Flow::Input, vec![5])]
+        );
+        assert!(live_routes(&[]).is_empty());
     }
 
     #[test]

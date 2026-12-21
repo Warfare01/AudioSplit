@@ -53,6 +53,9 @@
 //! Choisir la sortie ou l'entrée par défaut de Windows passe par l'interface
 //! `IPolicyConfig` (IID `f8679f50-850a-41cf-9c72-430f290290c8`), créée avec la
 //! classe `CPolicyConfigClient` (CLSID `870af99c-171d-4f9e-af0d-e63df40c2bc9`).
+//! L'interface est demandée explicitement par `QueryInterface` avec cet IID :
+//! sur Windows 11, le pointeur `IUnknown` renvoyé par la création n'a pas la
+//! table virtuelle d'`IPolicyConfig`.
 //! Sa table virtuelle contient dix méthodes avant `SetDefaultEndpoint`
 //! (index 13) : `GetMixFormat`, `GetDeviceFormat`, `ResetDeviceFormat`,
 //! `SetDeviceFormat`, `GetProcessingPeriod`, `SetProcessingPeriod`,
@@ -85,11 +88,16 @@ pub const WIN11_BUILD: u32 = 22000;
 
 /// CLSID de `CPolicyConfigClient`, qui implémente `IPolicyConfig`.
 const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+/// IID de `IPolicyConfig` (Windows 7 et plus), l'interface qui porte
+/// `SetDefaultEndpoint`.
+const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
 
 /// Index de `SetPersistedDefaultAudioEndpoint` dans la table virtuelle.
 const VTBL_SET_PERSISTED: usize = 25;
 /// Index de `GetPersistedDefaultAudioEndpoint` dans la table virtuelle.
 const VTBL_GET_PERSISTED: usize = 26;
+/// Index de `ClearAllPersistedApplicationDefaultEndpoints` dans la table virtuelle.
+const VTBL_CLEAR_ALL_PERSISTED: usize = 27;
 /// Index de `Release` (hérité de `IUnknown`).
 const VTBL_RELEASE: usize = 2;
 /// Index de `SetDefaultEndpoint` dans la table virtuelle d'`IPolicyConfig`.
@@ -103,7 +111,10 @@ type SetPersistedFn =
     unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut c_void) -> HRESULT;
 type GetPersistedFn =
     unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut *mut c_void) -> HRESULT;
+type ClearAllPersistedFn = unsafe extern "system" fn(*mut c_void) -> HRESULT;
 type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+type QueryInterfaceFn =
+    unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
 type SetDefaultEndpointFn =
     unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT;
 
@@ -273,6 +284,16 @@ impl PolicyConfig {
         if id.is_empty() { None } else { Some(id) }
     }
 
+    /// Efface tous les routages persistants par application de Windows :
+    /// chaque application suit de nouveau les appareils par défaut.
+    pub fn clear_all_endpoints(&self) -> Result<(), HRESULT> {
+        let vtable = unsafe { *(self.factory as *const *const *const c_void) };
+        let func: ClearAllPersistedFn =
+            unsafe { core::mem::transmute(*vtable.add(VTBL_CLEAR_ALL_PERSISTED)) };
+        let hr = unsafe { func(self.factory) };
+        if hr.is_ok() { Ok(()) } else { Err(hr) }
+    }
+
     unsafe fn call_set(&self, pid: u32, flow: Flow, role: ERole, device: *mut c_void) -> HRESULT {
         let vtable = unsafe { *(self.factory as *const *const *const c_void) };
         let func: SetPersistedFn =
@@ -314,13 +335,20 @@ pub struct DefaultDeviceSetter {
 }
 
 impl DefaultDeviceSetter {
-    /// Crée `CPolicyConfigClient`. Échoue avec le `HRESULT` de
-    /// `CoCreateInstance` si la classe n'est pas disponible.
+    /// Crée `CPolicyConfigClient` et demande l'interface `IPolicyConfig`.
+    /// Échoue avec le `HRESULT` de `CoCreateInstance` ou de `QueryInterface`
+    /// si la classe ou l'interface n'est pas disponible.
     pub fn new() -> Result<Self, HRESULT> {
         let object: IUnknown =
             unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) }
                 .map_err(|e| e.code())?;
-        Ok(Self { object })
+        // Le pointeur `IUnknown` renvoyé par `CoCreateInstance` n'expose pas
+        // `IPolicyConfig` en première position sur Windows 11 : ses méthodes
+        // ne sont pas celles attendues aux index ci-dessous (l'appel réussit
+        // sans changer l'appareil par défaut). On demande donc explicitement
+        // l'interface par son IID.
+        let policy = query_interface(&object, &IID_POLICY_CONFIG)?;
+        Ok(Self { object: policy })
     }
 
     /// Définit `endpoint_id` comme appareil par défaut pour les trois rôles.
@@ -341,6 +369,20 @@ impl DefaultDeviceSetter {
             }
         }
         Ok(())
+    }
+}
+
+/// Demande une interface à un objet COM par son IID (`QueryInterface`).
+fn query_interface(object: &IUnknown, iid: &GUID) -> Result<IUnknown, HRESULT> {
+    let raw = object.as_raw();
+    let vtable = unsafe { *(raw as *const *const *const c_void) };
+    let func: QueryInterfaceFn = unsafe { core::mem::transmute(*vtable) };
+    let mut out: *mut c_void = ptr::null_mut();
+    let hr = unsafe { func(raw, iid, &mut out) };
+    if hr.is_ok() && !out.is_null() {
+        Ok(unsafe { IUnknown::from_raw(out) })
+    } else {
+        Err(hr)
     }
 }
 

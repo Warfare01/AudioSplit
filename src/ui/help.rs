@@ -43,7 +43,7 @@ impl App {
         help_card(ui, None, "Comment AudioSplit agit sur le son", |ui| {
             help_paragraph(
                 ui,
-                "AudioSplit utilise la fonction de routage par application de Windows 11, la même que le mélangeur de volume. Le choix est enregistré par Windows : il reste actif même quand AudioSplit est fermé.",
+                "AudioSplit utilise la fonction de routage par application de Windows 11, la même que le mélangeur de volume. Le choix s'applique immédiatement. Quand AudioSplit est fermé complètement (menu « Quitter AudioSplit » ou fermeture sans zone de notification), les applications reviennent au son par défaut de Windows et les appareils par défaut qu'AudioSplit avait changés sont rétablis : aucun routage ne reste appliqué. Un profil actif est réappliqué au lancement suivant.",
             );
             ui.add_space(6.0);
             help_paragraph(
@@ -76,7 +76,7 @@ impl App {
         help_card(ui, None, "La zone de notification et les profils", |ui| {
             help_paragraph(
                 ui,
-                "Par défaut, fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ». L'onglet Paramètres permet de changer ce comportement. Une seule copie d'AudioSplit peut tourner à la fois : relancer l'application ramène simplement la fenêtre existante au premier plan.",
+                "Par défaut, fermer la fenêtre (bouton ×) ne quitte pas AudioSplit : l'application reste dans la zone de notification et continue d'appliquer le profil actif. Un clic gauche sur l'icône rouvre la fenêtre ; un clic droit propose « Ouvrir AudioSplit » et « Quitter ». « Quitter AudioSplit » ferme l'application et remet le routage audio de Windows dans son état d'origine : les applications suivent de nouveau les appareils par défaut et les appareils par défaut changés par AudioSplit sont rétablis. L'onglet Paramètres permet de changer ce comportement. Une seule copie d'AudioSplit peut tourner à la fois : relancer l'application ramène simplement la fenêtre existante au premier plan.",
             );
             ui.add_space(6.0);
             help_paragraph(
@@ -94,7 +94,7 @@ impl App {
             ui.add_space(8.0);
             help_bullet(ui, "Thème : Clair, Sombre ou Système (AudioSplit suit alors le mode clair ou sombre de Windows). Le panneau rapide prend le même thème.");
             help_bullet(ui, "Démarrage avec Windows : lance AudioSplit à l'ouverture de votre session, sans droits administrateur. Windows peut désactiver ce lancement dans le Gestionnaire des tâches, onglet « Applications au démarrage ».");
-            help_bullet(ui, "Fenêtre et zone de notification : fermer la fenêtre laisse AudioSplit actif dans la zone de notification, ou quitte complètement l'application si l'option est désactivée.");
+            help_bullet(ui, "Fenêtre et zone de notification : fermer la fenêtre laisse AudioSplit actif dans la zone de notification, ou quitte complètement l'application si l'option est désactivée (les routages appliqués sont alors retirés et les appareils par défaut rétablis).");
             help_bullet(ui, "Raccourci du panneau rapide : afficher le raccourci actuel, le changer ou revenir au raccourci par défaut.");
             help_bullet(ui, "Fichier de réglages : afficher le chemin de config.toml et ouvrir son dossier.");
         });
@@ -132,6 +132,7 @@ impl App {
             help_bullet(ui, "Si un appareil est débranché, l'application concernée affiche « Appareil introuvable » jusqu'à ce que vous choisissiez un autre appareil.");
             help_bullet(ui, "Le routage par application demande Windows 11. Le changement des appareils par défaut reste possible.");
             help_bullet(ui, "Le raccourci du panneau rapide n'agit que si AudioSplit est lancé (même masqué dans la zone de notification) ; il contient au moins Ctrl, Alt ou la touche Windows.");
+            help_bullet(ui, "La remise à l'état d'origine de Windows se fait à la fermeture normale d'AudioSplit. Si le processus est tué de force (Gestionnaire des tâches), Windows peut conserver les routages jusqu'à la prochaine fermeture normale.");
             help_bullet(ui, "L'extension Chromium optionnelle (phase 2) se trouve dans le dossier « extension » du projet ; le README explique son installation en mode développeur.");
         });
     }

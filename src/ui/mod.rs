@@ -177,10 +177,20 @@ impl App {
         }
 
         // Si un profil était actif à la dernière fermeture, il reprend son rôle :
-        // les applications listées sont routées dès qu'elles démarrent.
+        // les appareils par défaut mémorisés sont rétablis (ils ont été remis
+        // dans leur état d'origine à la fermeture précédente) et les
+        // applications listées sont routées dès qu'elles démarrent.
         if let Some(name) = app.config.active_profile.clone() {
             match app.config.profile(&name) {
                 Some(profile) => {
+                    for (flow, saved) in [
+                        (Flow::Output, profile.default_output.clone()),
+                        (Flow::Input, profile.default_input.clone()),
+                    ] {
+                        if let Some(device_id) = saved {
+                            app.send(Command::SetDefaultDevice { flow, device_id });
+                        }
+                    }
                     let wants = profile_wants(profile);
                     app.send(Command::SetProfileWants {
                         profile: Some(profile.name.clone()),
@@ -1182,6 +1192,14 @@ impl eframe::App for App {
         {
             ctx.request_repaint_after(remaining.max(Duration::from_millis(50)));
         }
+    }
+
+    /// Fermeture normale (bouton Fermer quand la zone de notification ne garde
+    /// pas l'application, menu Quitter du système…) : Windows retrouve son
+    /// routage audio d'origine. Le menu « Quitter » de la zone de notification
+    /// fait de même avant de terminer le processus.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        crate::audio::restore::restore_on_exit();
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

@@ -5,6 +5,7 @@
 
 pub mod engine;
 pub mod policy_config;
+pub mod restore;
 pub mod win;
 
 use std::sync::Arc;

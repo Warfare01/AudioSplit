@@ -142,7 +142,7 @@ impl App {
                         );
                         ui.label(
                             RichText::new(
-                                "Désactivée, fermer la fenêtre quitte AudioSplit : le raccourci du panneau et le profil actif s'arrêtent. Les routages déjà choisis restent mémorisés par Windows.",
+                                "Désactivée, fermer la fenêtre quitte AudioSplit : le raccourci du panneau s'arrête, les routages par application sont retirés et les appareils par défaut changés par AudioSplit sont rétablis.",
                             )
                             .size(12.0)
                             .color(theme::text_muted()),
